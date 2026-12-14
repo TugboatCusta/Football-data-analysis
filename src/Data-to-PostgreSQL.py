@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_DIR / "Data" / "Premier-Leauge"
+DATA_DIR = PROJECT_DIR / "Data" / "Premier-Leauge" / "Matches"
 
 #import columns
 COLUMNS = {
@@ -38,7 +38,8 @@ COLUMNS = {
     "AY": "away_yellows",
     "HR": "home_reds",
     "AR": "away_reds",
-    "B365H": "odds_home",  # Bet365
+    # Bet365 odds , used as a benchmark only for comparing with ML
+    "B365H": "odds_home",
     "B365D": "odds_draw",
     "B365A": "odds_away",
     "HxG": "home_xg",  # 2026-27 onwards
