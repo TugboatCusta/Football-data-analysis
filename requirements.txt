@@ -2,3 +2,5 @@ pandas
 sqlalchemy
 psycopg[binary]
 python-dotenv
+jupyter
+matplotlib
