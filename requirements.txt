@@ -4,3 +4,6 @@ psycopg[binary]
 python-dotenv
 jupyter
 matplotlib
+requests
+rapidfuzz
+unidecode
