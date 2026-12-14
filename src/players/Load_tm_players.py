@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 
 # public copy of the Kaggle dataset, same files, no Kaggle login needed
 SOURCE = "https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data"

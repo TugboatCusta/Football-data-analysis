@@ -7,3 +7,5 @@ matplotlib
 requests
 rapidfuzz
 unidecode
+fastapi
+uvicorn[standard]

@@ -16,7 +16,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 from unidecode import unidecode
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 OVERRIDES_FILE = PROJECT_DIR / "Data" / "Mappings" / "player_overrides.csv"
 REPORT_DIR = PROJECT_DIR / "Data" / "Reports"
 
