@@ -28,7 +28,7 @@ export default function TopBar({ onSearch }) {
   return (
     <header className={`bar${solid ? " solid" : ""}${menuOpen ? " menu-open" : ""}`}>
       <a className="logo" href="/">
-        <i><TrendingUp size={16} strokeWidth={2.4} aria-hidden="true" /></i>Your app name
+        <i><TrendingUp size={16} strokeWidth={2.4} aria-hidden="true" /></i>FotGenie
       </a>
       <button className="mini-search" onClick={onSearch} tabIndex={solid ? 0 : -1} aria-hidden={!solid}>
         <Search size={16} aria-hidden="true" />Search teams and players<kbd>{searchKey}</kbd>

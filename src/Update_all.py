@@ -1,0 +1,89 @@
+# Refresh everything in one go: download this season's CSV from football-data.co.uk, then rebuild the tables in order.
+# Run it by hand when you want new results (nothing runs on app startup).
+# If the downloaded CSV has no new matches it stops there, unless --force.
+# --dry-run downloads and compares without saving the CSV or running anything.
+
+import argparse
+import io
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import requests
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = PROJECT_DIR / "Data" / "Premier-Leauge" / "Matches"
+URL = "https://www.football-data.co.uk/mmz4281/{code}/E0.csv"
+
+# order matters: each step reads the tables made by the ones before it
+STEPS = [
+    "src/matches/Data-to-PostgreSQL.py",
+    "src/matches/Form_and_features.py",
+    "src/matches/Elo.py",
+    "src/matches/Load_fpl_fixtures.py",
+    "src/matches/Predict_matches.py",
+]
+
+
+# a season starts in August, so Jan-Jun belongs to the season that started last year
+def current_season(today=None):
+    today = today or date.today()
+    start = today.year if today.month >= 7 else today.year - 1
+    yy, nn = start % 100, (start + 1) % 100
+    return f"{yy:02d}{nn:02d}", DATA_DIR / f"PL{yy:02d}-{nn:02d}.csv"
+
+
+def played_rows(raw_bytes):
+    df = pd.read_csv(io.BytesIO(raw_bytes), encoding="utf-8-sig").dropna(how="all")
+    missing = {"Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR"} - set(df.columns)
+    if missing:
+        sys.exit(f"Downloaded file is missing columns {sorted(missing)}, stopping.")
+    return df.dropna(subset=["FTR"])
+
+
+def download(code, path):
+    url = URL.format(code=code)
+    print(f"Downloading {url}")
+    r = requests.get(url, timeout=60, headers={"User-Agent": "Mozilla/5.0"})
+    r.raise_for_status()
+    new = played_rows(r.content)
+    old = played_rows(path.read_bytes()) if path.exists() else new.iloc[0:0]
+    print(f"  matches in your file: {len(old)}, in the download: {len(new)}")
+    if len(new) < len(old):
+        sys.exit("Download has fewer matches than your file, keeping your file and stopping.")
+    if len(new):
+        print(f"  latest match in the download: {new['Date'].iloc[-1]} {new['HomeTeam'].iloc[-1]} v {new['AwayTeam'].iloc[-1]}")
+    return r.content, len(new) - len(old)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dry-run", action="store_true", help="download and compare only")
+    parser.add_argument("--force", action="store_true", help="rebuild the tables even if there are no new matches")
+    args = parser.parse_args()
+
+    code, path = current_season()
+    content, added = download(code, path)
+
+    if args.dry_run:
+        print(f"Dry run: {added} new matches, nothing saved.")
+        return
+    if added == 0 and not args.force:
+        print("No new matches, nothing to update. Use --force to rebuild anyway.")
+        return
+
+    path.write_bytes(content)
+    print(f"Saved {path.name} ({added} new matches)")
+
+    for step in STEPS:
+        print(f"\n===== {step} =====", flush=True)
+        done = subprocess.run([sys.executable, str(PROJECT_DIR / step)], cwd=PROJECT_DIR)
+        if done.returncode != 0:
+            sys.exit(f"{step} failed, stopping. Later steps were not run.")
+    print("\nAll done.")
+
+
+if __name__ == "__main__":
+    main()

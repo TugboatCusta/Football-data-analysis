@@ -9,3 +9,4 @@ rapidfuzz
 unidecode
 fastapi
 uvicorn[standard]
+scikit-learn
