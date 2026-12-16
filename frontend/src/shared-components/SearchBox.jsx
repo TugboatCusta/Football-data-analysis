@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Search } from "lucide-react";
+import { searchKey } from "../helpers/motion.js";
 import ClubBadge from "./ClubBadge.jsx";
 
-// type-ahead over teams and players; arrow keys move the highlight, Escape clears
+// type-ahead over teams and players; arrow keys move the highlight, Enter picks, Escape clears
 export default function SearchBox({ items, inputRef }) {
   const [q, setQ] = useState("");
   const [hl, setHl] = useState(0);
@@ -13,9 +14,13 @@ export default function SearchBox({ items, inputRef }) {
   const active = Math.min(hl, Math.max(matches.length - 1, 0));
   const showing = open && s !== "";
 
+  // no team or player pages yet, so picking a result fills it into the box
+  const pick = m => { setQ(m.name); setOpen(false); };
+
   const onKey = e => {
-    if (e.key === "ArrowDown") { setHl(Math.min(active + 1, matches.length - 1)); e.preventDefault(); }
+    if (e.key === "ArrowDown") { setHl(Math.min(active + 1, matches.length - 1)); setOpen(true); e.preventDefault(); }
     if (e.key === "ArrowUp") { setHl(Math.max(0, active - 1)); e.preventDefault(); }
+    if (e.key === "Enter" && showing && matches.length) { pick(matches[active]); e.preventDefault(); }
     if (e.key === "Escape") { setQ(""); setOpen(false); }
   };
 
@@ -26,8 +31,10 @@ export default function SearchBox({ items, inputRef }) {
         <input
           ref={inputRef}
           type="search"
-          placeholder="Search any team or player"
+          name="q"
+          placeholder="Search any team or player…"
           autoComplete="off"
+          spellCheck={false}
           role="combobox"
           aria-label="Search any team or player"
           aria-expanded={showing}
@@ -36,17 +43,18 @@ export default function SearchBox({ items, inputRef }) {
           value={q}
           onChange={e => { setQ(e.target.value); setHl(0); setOpen(true); }}
           onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onBlur={() => setOpen(false)}
           onKeyDown={onKey}
         />
-        <kbd>Ctrl K</kbd>
+        <kbd>{searchKey}</kbd>
       </label>
-      <div className={`results${showing ? " open" : ""}`} id="search-results" role="listbox" aria-label="Search results">
+      {/* mousedown is cancelled so the input keeps focus and the click lands */}
+      <div className={`results${showing ? " open" : ""}`} id="search-results" role="listbox" aria-label="Search results" onMouseDown={e => e.preventDefault()}>
         {matches.length ? matches.map((m, k) => (
-          <a href="#" key={m.name} id={`sr-${k}`} role="option" aria-selected={k === active} className={k === active ? "hl" : ""} onMouseEnter={() => setHl(k)}>
+          <div key={m.name} id={`sr-${k}`} role="option" aria-selected={k === active} className={`result${k === active ? " hl" : ""}`} onMouseEnter={() => setHl(k)} onClick={() => pick(m)}>
             <ClubBadge team={m.club} />{m.name}<small>{m.kind}</small>
-          </a>
-        )) : <div className="none">No team or player called "{q.trim()}". Try a surname or club name.</div>}
+          </div>
+        )) : <div className="none">No team or player called “{q.trim()}”. Try a surname or club name.</div>}
       </div>
     </div>
   );

@@ -21,7 +21,7 @@ export default function Countdown({ kickoff, home, away }) {
   }
 
   const t = Math.floor(left / 1000);
-  const units = [[Math.floor(t / 86400), "days"], [pad(Math.floor(t % 86400 / 3600)), "hrs"], [pad(Math.floor(t % 3600 / 60)), "mins"], [pad(t % 60), "secs"]];
+  const units = [[Math.floor(t / 86400), Math.floor(t / 86400) === 1 ? "day" : "days"], [pad(Math.floor(t % 86400 / 3600)), "hrs"], [pad(Math.floor(t % 3600 / 60)), "mins"], [pad(t % 60), "secs"]];
   return (
     <div className="countdown" role="timer" aria-label={label}>
       <span className="cd-label" aria-hidden="true">Kick-off in</span>

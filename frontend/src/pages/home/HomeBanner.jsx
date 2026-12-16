@@ -16,6 +16,7 @@ export default function HomeBanner({ status, errorText, onRetry, nextGw, opener,
     return (
       <section className="banner">
         <div className="banner-copy">
+          <h1 className="visually-hidden">Loading the latest Premier League data</h1>
           <div className="sk sk-title" aria-hidden="true" />
           <div className="sk sk-text" aria-hidden="true" />
           <div className="sk sk-count" aria-hidden="true" />

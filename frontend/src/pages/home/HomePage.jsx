@@ -12,7 +12,6 @@ import LeaguesPanel from "./LeaguesPanel.jsx";
 import TransferValuesPanel from "./TransferValuesPanel.jsx";
 import NewsPanel from "./NewsPanel.jsx";
 
-const stagger = i => ({ "--i": i });
 
 // home page: video background, banner with countdown and search, then the three columns of panels
 export default function HomePage({ searchRef }) {
@@ -66,23 +65,23 @@ export default function HomePage({ searchRef }) {
         searchItems={searchItems}
         searchRef={searchRef}
       />
-      <main className="hub" aria-busy={state.status === "loading"}>
+      <main className="hub" id="main" aria-busy={state.status === "loading"}>
         <div className="col left">
-          <LeaguesPanel style={stagger(0)} />
+          <LeaguesPanel />
           {ready
-            ? <TablePanel table={table} style={stagger(1)} />
-            : <PlaceholderPanel title="Table" rows={6} status={state.status} style={stagger(1)} />}
+            ? <TablePanel table={table} />
+            : <PlaceholderPanel title="Table" rows={6} status={state.status} />}
         </div>
         <div className="col mid">
           {ready
-            ? <FixturesPanel gameweeks={fixtures.gameweeks} nextGw={nextGw} style={stagger(2)} />
-            : <PlaceholderPanel title="Upcoming fixtures" rows={8} status={state.status} style={stagger(2)} />}
+            ? <FixturesPanel gameweeks={fixtures.gameweeks} nextGw={nextGw} />
+            : <PlaceholderPanel title="Upcoming fixtures" rows={8} status={state.status} />}
         </div>
         <div className="col right">
           {ready
-            ? <TransferValuesPanel values={values} style={stagger(3)} />
-            : <PlaceholderPanel title="Transfer value" rows={5} status={state.status} style={stagger(3)} />}
-          <NewsPanel style={stagger(4)} />
+            ? <TransferValuesPanel values={values} />
+            : <PlaceholderPanel title="Transfer value" rows={5} status={state.status} />}
+          <NewsPanel />
         </div>
       </main>
       <Footer>

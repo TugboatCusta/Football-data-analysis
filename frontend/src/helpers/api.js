@@ -6,4 +6,5 @@ export async function getJson(path, signal) {
 }
 
 // 200000000 -> "€200m", 75500000 -> "€75.5m"
-export const euros = value => `€${+(value / 1e6).toFixed(1)}m`;
+const eur = new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR", notation: "compact", maximumFractionDigits: 1 });
+export const euros = value => eur.format(value).toLowerCase();

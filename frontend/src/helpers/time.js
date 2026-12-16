@@ -6,4 +6,3 @@ export const shortDay=iso=>new Date(iso).toLocaleDateString("en-GB",{day:"numeri
 export const dayKey=d=>new Date(d).toLocaleDateString("en-CA");
 export const tzLabel=new Intl.DateTimeFormat("en-GB",{timeZoneName:"short"}).formatToParts(new Date()).find(p=>p.type==="timeZoneName").value;
 
-export const reducedMotion=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;

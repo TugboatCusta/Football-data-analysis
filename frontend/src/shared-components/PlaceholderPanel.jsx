@@ -1,7 +1,7 @@
 // stands in for a data panel while the API loads, or says it couldn't load; keeps the layout steady
-export default function PlaceholderPanel({ title, rows, status, style }) {
+export default function PlaceholderPanel({ title, rows, status }) {
   return (
-    <section className="panel" style={style}>
+    <section className="panel">
       <div className="panel-h"><h2>{title}</h2></div>
       {status === "error"
         ? <p className="panel-msg">Not available right now.</p>

@@ -8,7 +8,7 @@ export default function App() {
 
   const focusSearch = () => {
     searchRef.current?.focus({ preventScroll: true });
-    scrollTo({ top: 0, behavior: "smooth" });
+    scrollTo({ top: 0 }); // instant: keyboard shortcuts shouldn't animate
   };
 
   // Ctrl K (Cmd K on Mac) jumps to search
@@ -22,6 +22,7 @@ export default function App() {
 
   return (
     <>
+      <a className="skip" href="#main">Skip to content</a>
       <TopBar onSearch={focusSearch} />
       <HomePage searchRef={searchRef} />
     </>
