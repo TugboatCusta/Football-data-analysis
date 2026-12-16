@@ -28,10 +28,10 @@ def health():
             conn.execute(text("SELECT 1"))
             matches = queries.count_matches(conn)
         return {"status": "ok", "database": engine.url.database, "matches": matches}
-    except Exception as e:
+    except SQLAlchemyError:
         return JSONResponse(
             status_code=503,
-            content={"status": "error", "database": engine.url.database, "detail": str(e)},
+            content={"status": "error", "detail": "Database unavailable or query failed"},
         )
 
 
@@ -42,11 +42,29 @@ def fixtures():
         return queries.get_fixtures(conn)
 
 
-# League table from this season's finished matches
+# League table: this season by default; ?season=2023-24 for a past one, ?view=home|away|last5 to filter
 @app.get("/table")
-def table():
+def table(season: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"), view: str = Query("all", pattern="^(all|home|away|last5)$")):
     with engine.connect() as conn:
-        return queries.get_table(conn)
+        if season and season not in queries.get_league_seasons(conn)["seasons"]:
+            raise HTTPException(404, "No table for that season")
+        return queries.get_table(conn, season, view)
+
+
+@app.get("/team")
+def team(name: str):
+    with engine.connect() as conn:
+        try:
+            return queries.get_team(conn, name)
+        except LookupError:
+            raise HTTPException(404, "Club not found")
+
+
+# Seasons the league page can show, newest first
+@app.get("/league/seasons")
+def league_seasons():
+    with engine.connect() as conn:
+        return queries.get_league_seasons(conn)
 
 
 # Highest end-of-season market values
@@ -89,3 +107,46 @@ def squad(team: str):
             return queries.get_squad(conn, team)
         except LookupError as e:
             raise HTTPException(status_code=404, detail=str(e))
+
+
+# Every player with Premier League minutes since 2020-21, for the search box
+@app.get("/players")
+def players():
+    with engine.connect() as conn:
+        return queries.get_player_index(conn)
+
+
+# One player's page: who he is, his seasons and his market value history: ?id=92
+@app.get("/player")
+def player(id: int):
+    with engine.connect() as conn:
+        try:
+            return queries.get_player(conn, id)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+
+# One season of a player: key numbers, percentile bars against his position, his matches: ?id=92&season=2025-26
+@app.get("/player/season")
+def player_season(id: int, season: str = Query(..., pattern=r"^\d{4}-\d{2}$")):
+    with engine.connect() as conn:
+        try:
+            return queries.get_player_season(conn, id, season)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+
+# Stat leaders for a season: every card's top three, or with ?stat= one card's full ranked list
+@app.get("/leaders/{kind}")
+def leaders(kind: str, season: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"), stat: str | None = Query(None, pattern=r"^[a-z0-9_]+$")):
+    if kind not in ("players", "teams"):
+        raise HTTPException(404, "Leaders are for players or teams")
+    with engine.connect() as conn:
+        seasons = queries.get_league_seasons(conn)
+        season = season or seasons["current"]
+        if season not in seasons["seasons"]:
+            raise HTTPException(404, "No stats for that season")
+        try:
+            return (queries.get_player_leaders if kind == "players" else queries.get_team_leaders)(conn, season, stat)
+        except LookupError:
+            raise HTTPException(404, "No such stat for that season")

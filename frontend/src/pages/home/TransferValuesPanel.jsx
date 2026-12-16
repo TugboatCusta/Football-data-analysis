@@ -1,4 +1,5 @@
 import { euros } from "../../helpers/api.js";
+import { onLink, playerUrl, teamUrl } from "../../helpers/nav.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
 
 // "2026-06-03" -> "June 2026"
@@ -14,13 +15,14 @@ export default function TransferValuesPanel({ values }) {
       <p className="note">Highest market values, Transfermarkt{asOf ? `, ${monthYear(asOf)}` : ""}. Undervalued and overvalued picks arrive with the transfer model.</p>
       <ol className="vals">
         {players.map((p, i) => (
-          <li key={p.player_name}>
-            <div className="val">
+          <li className="val" key={p.id}>
               <span className="rank">{i + 1}</span>
-              <ClubBadge team={p.club} />
-              <span className="who"><b>{p.player_name}</b><span>{p.club}</span></span>
+              <a className="val-crest" href={teamUrl(p.club)} onClick={onLink} aria-label={p.club} tabIndex={-1}><ClubBadge team={p.club} /></a>
+              <span className="who">
+                <a className="val-player" href={playerUrl(p.id)} onClick={onLink}><b>{p.player_name}</b></a>
+                <a className="val-club" href={teamUrl(p.club)} onClick={onLink}>{p.club}</a>
+              </span>
               <span className="eur">{euros(p.value_eur)}</span>
-            </div>
           </li>
         ))}
       </ol>

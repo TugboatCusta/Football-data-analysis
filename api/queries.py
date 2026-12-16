@@ -37,7 +37,7 @@ def get_fixtures(conn):
     gameweeks = {str(n): [] for n in range(1, last_gw + 1)} if last_gw else {}
     for r in rows:
         gameweeks[str(r["gameweek"])].append({
-            "kickoff": utc_iso(r["kickoff_utc"]),
+            "kickoff": _sm_iso(r["kickoff_utc"]),
             "home_team": r["home_team"],
             "away_team": r["away_team"],
             "home_goals": r["home_goals"] if r["finished"] else None,
@@ -49,18 +49,48 @@ def get_fixtures(conn):
 
 # League table from finished matches: points, then goal difference, then goals scored, then name.
 # form is the last five results, oldest first (W/D/L).
-def get_table(conn):
-    rows = conn.execute(text("""
-        WITH games AS (
-            SELECT home_team AS team, kickoff_utc, home_goals AS gf, away_goals AS ga FROM season_schedule WHERE finished
+# Points taken off by the league, by season; the table subtracts them after the results
+DEDUCTIONS = {"2023-24": {"Everton": 8, "Nott'm Forest": 4}}
+VIEWS = ("all", "home", "away", "last5")
+
+
+def get_current_season(conn):
+    return conn.execute(text("SELECT MAX(season) FROM season_schedule")).scalar()
+
+
+def get_league_seasons(conn):
+    current = get_current_season(conn)
+    past = [r[0] for r in conn.execute(text("SELECT DISTINCT season FROM matches WHERE season < :s ORDER BY season DESC"), {"s": current})]
+    return {"current": current, "seasons": [current, *past]}
+
+
+# League table for a season. view: all, home, away, or last5 (each team's last five games only).
+# This season reads season_schedule (as the site always has); past seasons read matches.
+def get_table(conn, season=None, view="all"):
+    current = get_current_season(conn)
+    season = season or current
+    if season == current:
+        source = """SELECT home_team, away_team, home_goals, away_goals,
+                           kickoff_utc AT TIME ZONE 'Europe/London' AS played_at
+                    FROM season_schedule WHERE finished AND season = :season"""
+    else:
+        source = """SELECT home_team, away_team, home_goals, away_goals, (match_date + COALESCE(kickoff_time, TIME '15:00')) AS played_at
+                    FROM matches WHERE season = :season AND home_goals IS NOT NULL"""
+    side = {"home": "WHERE venue = 'H'", "away": "WHERE venue = 'A'", "last5": "WHERE recent <= 5"}.get(view, "")
+    rows = conn.execute(text(f"""
+        WITH src AS ({source}),
+        games AS (
+            SELECT home_team AS team, 'H' AS venue, played_at, home_goals AS gf, away_goals AS ga, away_team AS opponent FROM src
             UNION ALL
-            SELECT away_team, kickoff_utc, away_goals, home_goals FROM season_schedule WHERE finished
+            SELECT away_team, 'A', played_at, away_goals, home_goals, home_team FROM src
         ),
-        results AS (
-            SELECT *,
-                   CASE WHEN gf > ga THEN 'W' WHEN gf = ga THEN 'D' ELSE 'L' END AS res,
-                   ROW_NUMBER() OVER (PARTITION BY team ORDER BY kickoff_utc DESC) AS recent
+        numbered AS (
+            SELECT *, CASE WHEN gf > ga THEN 'W' WHEN gf = ga THEN 'D' ELSE 'L' END AS res,
+                   ROW_NUMBER() OVER (PARTITION BY team ORDER BY played_at DESC) AS recent
             FROM games
+        ),
+        picked AS (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY team ORDER BY played_at DESC) AS in_view FROM numbered {side}
         )
         SELECT team,
                COUNT(*) AS played,
@@ -71,12 +101,37 @@ def get_table(conn):
                SUM(ga) AS goals_against,
                SUM(gf - ga) AS goal_difference,
                SUM(CASE res WHEN 'W' THEN 3 WHEN 'D' THEN 1 ELSE 0 END) AS points,
-               STRING_AGG(res, '' ORDER BY kickoff_utc) FILTER (WHERE recent <= 5) AS form
-        FROM results
+               STRING_AGG(res, '' ORDER BY in_view DESC) FILTER (WHERE in_view <= 5) AS form,
+               JSON_AGG(JSON_BUILD_OBJECT(
+                   'opponent', opponent, 'home', venue = 'H', 'gf', gf, 'ga', ga,
+                   'date', CAST(played_at AS DATE)
+               ) ORDER BY in_view DESC) FILTER (WHERE in_view <= 5) AS form_matches
+        FROM picked
         GROUP BY team
-        ORDER BY points DESC, goal_difference DESC, goals_for DESC, team
-    """)).mappings().all()
-    return [{"position": i + 1, **{k: (int(v) if k not in ("team", "form") else v) for k, v in r.items()}} for i, r in enumerate(rows)]
+    """), {"season": season}).mappings().all()
+
+    # deductions only apply to the whole-season table
+    cut = DEDUCTIONS.get(season, {}) if view == "all" else {}
+    table = [{k: int(v) if k not in ("team", "form", "form_matches") else v for k, v in r.items()} for r in rows]
+    for t in table:
+        t["deducted"] = cut.get(t["team"], 0)
+        t["points"] -= t["deducted"]
+    table.sort(key=lambda t: (-t["points"], -t["goal_difference"], -t["goals_for"], t["team"]))
+
+    # this season only: each team's next opponent
+    nxt = {}
+    if season == current:
+        for r in conn.execute(text("""
+            SELECT DISTINCT ON (team) team, opponent, home, away, kickoff_utc FROM (
+                SELECT home_team AS team, away_team AS opponent, home_team AS home, away_team AS away, kickoff_utc
+                FROM season_schedule WHERE NOT finished AND NOT started
+                UNION ALL
+                SELECT away_team, home_team, home_team, away_team, kickoff_utc
+                FROM season_schedule WHERE NOT finished AND NOT started
+            ) x ORDER BY team, kickoff_utc
+        """)).mappings():
+            nxt[r["team"]] = {"opponent": r["opponent"], "home": r["home"], "away": r["away"], "kickoff": utc_iso(r["kickoff_utc"])}
+    return [{"position": i + 1, **t, "next": nxt.get(t["team"])} for i, t in enumerate(table)]
 
 
 # Highest Transfermarkt values at the end of the latest season that has them.
@@ -88,7 +143,7 @@ def get_top_values(conn, limit):
     rows = conn.execute(text("""
         SELECT * FROM (
             SELECT DISTINCT ON (s.player_id)
-                   p.player_name, COALESCE(t.matches_name, s.team_name) AS club,
+                   s.player_id, p.player_name, COALESCE(t.matches_name, s.team_name) AS club,
                    s.market_value_end_of_season_eur AS value_eur, s.market_value_date
             FROM player_season_stats s
             JOIN players p USING (player_id)
@@ -102,6 +157,7 @@ def get_top_values(conn, limit):
     return {
         "season": season,
         "players": [{
+            "id": r["player_id"],
             "player_name": r["player_name"],
             "club": r["club"],
             "value_eur": int(r["value_eur"]),
@@ -154,7 +210,7 @@ def get_predictions(conn, gameweek=None, team=None):
         "team": team,
         "predictions": [{
             "gameweek": int(r["gameweek"]) if r["gameweek"] is not None else None,
-            "kickoff": utc_iso(r["kickoff_utc"]),
+            "kickoff": _sm_iso(r["kickoff_utc"]),
             "home_team": r["home_team"],
             "away_team": r["away_team"],
             "home_win": round(r["prob_home"], 3),
@@ -167,12 +223,164 @@ def get_predictions(conn, gameweek=None, team=None):
     }
 
 
-# One fixture for the match page: the fixture, the Genie's chances, both teams' table rows,
-# their last five results, recent meetings and, once played, the match stats.
-# Team names are the short ones used in season_schedule (e.g. "Man City").
-# on (a date) picks the match played that day, which can be from an earlier season: those come from the
-# matches table and have no gameweek, prediction or current table position. Raises LookupError if there's no such match.
+# Sportmonks records for a completed Premier League fixture.
+def match_report(conn, match_id):
+    players = conn.execute(text("""
+        SELECT sportmonks_fixture_id, sportmonks_player_id, player_id::integer AS player_id,
+               team, home_away AS side, player_name AS name, starter, formation_field AS slot,
+               captain, rating, man_of_the_match AS award,
+               minutes_played AS minutes, goals, assists, yellow_cards, red_cards, second_yellows,
+               shots_total, shots_on_target, chances_created, big_chances_missed,
+               passes, accurate_passes, key_passes, accurate_crosses, successful_dribbles,
+               tackles, interceptions, clearances, ball_recoveries, duels_won, aerials_won,
+               saves, saves_inside_box, penalties_saved
+        FROM sportmonks_player_matches WHERE match_id = :id AND league = 'Premier League'
+        ORDER BY starter DESC, formation_field, player_name
+    """), {"id": match_id}).mappings().all()
+    if not players:
+        return {"players": [], "events": []}
+    sides = {p["team"]: p["side"] for p in players}
+    events = conn.execute(text("""
+        SELECT team, event AS kind, minute, extra_minute AS extra, player_id::integer AS player_id,
+               player_name AS name, related_player_name AS related, result, info, addition,
+               sportmonks_player_id, related_sportmonks_player_id
+        FROM sportmonks_events WHERE sportmonks_fixture_id = :fixture AND section = 'event'
+        ORDER BY minute, COALESCE(extra_minute, 0), sort_order
+    """), {"fixture": players[0]["sportmonks_fixture_id"]}).mappings()
+    ids = {p["sportmonks_player_id"]: p["player_id"] for p in players}
+    return {"players": [dict(p) for p in players], "events": [
+        {**e, "side": sides.get(e["team"]), "related_id": ids.get(e["related_sportmonks_player_id"])}
+        for e in events
+    ]}
+
+
+def fixture_preview(conn, season, team, at_home):
+    """League games already played and current squad form for an upcoming fixture."""
+    games = conn.execute(text("""
+        SELECT match_id, home_team = :team AS home, home_goals, away_goals, home_xg, away_xg
+        FROM matches WHERE season = :season AND :team IN (home_team, away_team)
+          AND home_goals IS NOT NULL AND away_goals IS NOT NULL
+        ORDER BY match_date DESC, match_id DESC
+    """), {"season": season, "team": team}).mappings().all()
+
+    def summary(rows):
+        n = len(rows)
+        if not n:
+            return None
+        def values(metric, opponent=False):
+            return [g[("home_" if g["home"] != opponent else "away_") + metric] for g in rows]
+        def average(xs):
+            return round(float(sum(xs)) / n, 2) if None not in xs else None
+        gf, ga = values("goals"), values("goals", True)
+        wins = sum(a > b for a, b in zip(gf, ga))
+        draws = sum(a == b for a, b in zip(gf, ga))
+        return {
+            "games": n, "wins": wins, "draws": draws, "losses": n - wins - draws,
+            "points_per_game": round((3 * wins + draws) / n, 2),
+            "scored": average(gf), "conceded": average(ga), "clean": ga.count(0),
+            "xg": average(values("xg")), "xga": average(values("xg", True)),
+        }
+
+    players = conn.execute(text("""
+        WITH recent AS (
+            SELECT p.player_id, COUNT(*) AS appearances, SUM(p.minutes_played) AS minutes,
+                   ROUND(AVG(p.rating)::numeric, 2) AS rating, COUNT(p.rating) AS rated,
+                   SUM(p.goals) AS goals, SUM(p.assists) AS assists,
+                   COUNT(*) FILTER (WHERE p.starter) AS starts
+            FROM sportmonks_player_matches p JOIN matches m USING (match_id)
+            WHERE p.match_id = ANY(:ids)
+              AND (CASE WHEN p.home_away = 'home' THEN m.home_team ELSE m.away_team END) = :team
+            GROUP BY p.player_id
+        )
+        SELECT p.player_id AS id, p.player_name AS name, p.fpl_position AS position,
+               s.fpl_points, s.fpl_price_end AS price, s.minutes AS season_minutes,
+               s.expected_goals AS xg, s.expected_assists AS xa,
+               r.rating, r.rated, r.starts, r.appearances, r.minutes, r.goals, r.assists
+        FROM player_season_stats s JOIN players p USING (player_id)
+        JOIN teams t ON t.team_name = s.team_name
+        LEFT JOIN recent r ON r.player_id = s.player_id
+        WHERE s.season = :season AND t.matches_name = :team AND s.minutes > 0
+        ORDER BY r.rating DESC NULLS LAST, r.minutes DESC NULLS LAST, p.player_name
+    """), {"team": team, "season": season, "ids": [g["match_id"] for g in games[:5]]}).mappings()
+    result = {"season": summary(games), "recent": summary(games[:5]), "players": [dict(p) for p in players]}
+    if at_home is None:
+        result.update(home=summary([g for g in games if g["home"]]),
+                      away=summary([g for g in games if not g["home"]]))
+    else:
+        result["venue"] = summary([g for g in games if g["home"] == at_home])
+    return result
+
+
+def get_team(conn, team):
+    club = conn.execute(text("""
+        SELECT team_name, tm_club_id FROM teams WHERE matches_name = :team
+    """), {"team": team}).mappings().first()
+    if not club:
+        raise LookupError(team)
+    seasons = get_league_seasons(conn)
+    current = seasons["current"]
+    history = []
+    for season in seasons["seasons"]:
+        row = next((r for r in get_table(conn, season) if r["team"] == team), None)
+        if row:
+            history.append({"season": season, **row})
+
+    fixtures = conn.execute(text("""
+        SELECT season, home_team AS home, away_team AS away, home_goals AS hg, away_goals AS ag,
+               kickoff_utc AS kickoff, (kickoff_utc AT TIME ZONE 'Europe/London')::date AS date, finished
+        FROM season_schedule WHERE season = :season AND :team IN (home_team, away_team)
+        UNION ALL
+        SELECT season, home_team, away_team, home_goals, away_goals, NULL, match_date, TRUE
+        FROM matches WHERE season < :season AND :team IN (home_team, away_team)
+        ORDER BY date, kickoff
+    """), {"season": current, "team": team}).mappings().all()
+
+    # Use one provider per season. A move between two PL clubs appears on both profiles.
+    synced = {}
+    transfers = []
+    if conn.scalar(text("SELECT to_regclass('sportmonks_transfer_sync')")):
+        for s, through in conn.execute(text("SELECT season, through_date FROM sportmonks_transfer_sync")):
+            if s not in seasons["seasons"]:
+                continue
+            synced[s] = through
+            rows = conn.execute(text("""
+                SELECT t.date, COALESCE(t.dst = :team, FALSE) AS incoming,
+                       COALESCE(t.name, p.full_name, 'Unknown player') AS name,
+                       p.player_id::integer AS id, t.kind, t.amount AS fee,
+                       CASE WHEN t.dst = :team THEN t.src ELSE t.dst END AS other
+                FROM sportmonks_transfers t
+                LEFT JOIN sportmonks_players p ON p.sportmonks_player_id = t.player
+                WHERE :team IN (t.src,t.dst) AND t.date BETWEEN :start AND :through
+                ORDER BY t.date DESC, t.name
+            """), {"team": team, "start": datetime(int(s[:4]), 7, 1).date(), "through": through}).mappings()
+            transfers.extend({**r, "season": s[2:].replace("-", "/")} for r in rows)
+
+    # Keep Transfermarkt's own season assignments, including summer boundary moves.
+    moves = conn.execute(text("""
+        SELECT tr.transfer_season AS season, tr.transfer_date AS date,
+               tr.to_club_id = :club AS incoming, tr.player_name AS name,
+               tr.transfer_fee AS fee, p.player_id AS id,
+               CASE WHEN tr.to_club_id = :club THEN tr.from_club_name ELSE tr.to_club_name END AS other
+        FROM raw_tm_transfers tr LEFT JOIN players p ON p.tm_player_id = tr.player_id
+        WHERE :club IN (tr.from_club_id, tr.to_club_id)
+          AND tr.transfer_season = ANY(:labels) AND tr.transfer_date <= CURRENT_DATE
+        ORDER BY tr.transfer_date DESC, tr.player_name
+    """), {"club": club["tm_club_id"], "labels": [s[2:].replace("-", "/") for s in seasons["seasons"] if s not in synced]}).mappings()
+    transfers.extend(dict(r) for r in moves)
+    preview = fixture_preview(conn, current, team, None)
+    return {
+        "team": team, "club": club["team_name"], "season": current, "seasons": seasons["seasons"],
+        "sportmonks_transfer_dates": synced,
+        "history": history, "fixtures": [{**f, "kickoff": utc_iso(f["kickoff"])} for f in fixtures],
+        "transfers": transfers, "leaders": [p for p in preview["players"] if p["rated"] and p["rated"] >= 2][:4],
+        "stats": {"Season": preview["season"], "Last 5": preview["recent"], "Home": preview["home"],
+                  "Away": preview["away"]},
+        "squad": get_squad(conn, team),
+    }
+
+
 def get_match(conn, home, away, on=None):
+    """Look up the current fixture or an earlier meeting by match date."""
     # this season's fixture; with a date, only if it was played within a day of it (UK date v UTC date)
     fx = conn.execute(text("""
         SELECT season, gameweek, kickoff_utc, home_goals, away_goals, finished
@@ -199,13 +407,12 @@ def get_match(conn, home, away, on=None):
     before = fx["kickoff_utc"].astimezone(timezone.utc).date() if fx["kickoff_utc"] else None
 
     pred = conn.execute(text("""
-        SELECT prob_home, prob_draw, prob_away, predicted_result, home_elo, away_elo, trained_up_to
+        SELECT prob_home, prob_draw, prob_away, predicted_result, home_elo, away_elo, trained_up_to, trained_on_matches
         FROM match_predictions
         WHERE run_at = (SELECT MAX(run_at) FROM match_predictions) AND home_team = :h AND away_team = :a
     """), {"h": home, "a": away}).mappings().first() if current and conn.execute(text("SELECT to_regclass('match_predictions')")).scalar() else None
 
-    # the league table is this season's, so an older match shows no positions
-    table = {r["team"]: r for r in get_table(conn)} if current else {}
+    table = {r["team"]: r for r in get_table(conn)} if current and not fx["finished"] else {}
 
     def last_five(team):
         rows = conn.execute(text("""
@@ -230,15 +437,17 @@ def get_match(conn, home, away, on=None):
         SELECT season, match_date, home_team, away_team, home_goals, away_goals FROM matches
         WHERE ((home_team = :h AND away_team = :a) OR (home_team = :a AND away_team = :h))
           AND (CAST(:d AS DATE) IS NULL OR match_date < :d)
-        ORDER BY match_date DESC LIMIT 6
-    """), {"h": home, "a": away, "d": before}).mappings().all()
+        ORDER BY match_date DESC LIMIT :limit
+    """), {"h": home, "a": away, "d": before, "limit": 100}).mappings().all()
 
     stats = None
+    report = {"players": [], "events": []}
     if fx["finished"] and before:
         s = conn.execute(text("""
             SELECT * FROM matches WHERE home_team = :h AND away_team = :a AND match_date = :d
         """), {"h": home, "a": away, "d": before}).mappings().first()
         if s:
+            report = match_report(conn, s["match_id"])
             num = lambda v: float(v) if v is not None else None  # xG is missing before 2022-23: stays null
             stats = {
                 "half_time": [s["ht_home_goals"], s["ht_away_goals"]],
@@ -261,6 +470,7 @@ def get_match(conn, home, away, on=None):
             "points": t["points"] if t else None,
             "goal_difference": t["goal_difference"] if t else None,
             "last_five": last_five(name),
+            "preview": None if fx["finished"] else fixture_preview(conn, fx["season"], name, name == home),
         }
 
     return {
@@ -274,6 +484,7 @@ def get_match(conn, home, away, on=None):
         "away": team_side(away),
         "prediction": {
             "home_win": round(pred["prob_home"], 3), "draw": round(pred["prob_draw"], 3), "away_win": round(pred["prob_away"], 3),
+            "training_games": pred["trained_on_matches"],
             "pick": pred["predicted_result"], "home_elo": round(pred["home_elo"]), "away_elo": round(pred["away_elo"]),
             "trained_up_to": pred["trained_up_to"].date().isoformat() if pred["trained_up_to"] else None,
         } if pred else None,
@@ -283,6 +494,7 @@ def get_match(conn, home, away, on=None):
             "home_goals": m["home_goals"], "away_goals": m["away_goals"],
         } for m in meetings],
         "stats": stats,
+        **report,
     }
 
 
@@ -295,7 +507,7 @@ def get_squad(conn, team):
         raise LookupError(f"Unknown team '{team}'.")
     season = conn.execute(text("SELECT MAX(season) FROM player_season_stats")).scalar()
     rows = conn.execute(text("""
-        SELECT p.player_name, p.known_as, p.fpl_position, p.nationality,
+        SELECT s.player_id, p.player_name, p.known_as, p.fpl_position, p.nationality,
                DATE_PART('year', AGE(CURRENT_DATE, p.birth_date))::int AS age,
                s.starts, s.minutes, s.goals, s.assists, s.expected_goals, s.expected_assists,
                s.clean_sheets, s.saves, s.fpl_points, s.fpl_price_end,
@@ -316,6 +528,7 @@ def get_squad(conn, team):
         "club": club,
         "season": season,
         "players": [{
+            "id": r["player_id"],
             "name": r["player_name"],
             "short_name": r["known_as"] or r["player_name"],
             "position": r["fpl_position"],
@@ -335,3 +548,405 @@ def get_squad(conn, team):
             "value_date": r["value_date"].isoformat() if r["value_date"] else None,
         } for r in rows],
     }
+
+
+# ---- players ----
+
+# every player with Premier League minutes since 2020-21, newest club first, for the search box
+def get_player_index(conn):
+    rows = conn.execute(text("""
+        SELECT DISTINCT ON (s.player_id) s.player_id, p.player_name, p.known_as, s.main_club, s.season
+        FROM player_seasons s JOIN players p USING (player_id)
+        ORDER BY s.player_id, s.season DESC
+    """)).mappings().all()
+    return [{"id": r["player_id"], "name": r["player_name"], "short_name": r["known_as"] or r["player_name"],
+             "club": r["main_club"], "season": r["season"]} for r in rows]
+
+
+def _count(v):
+    return int(v) if v is not None else None
+
+
+# Sportmonks kick-offs are stored as text in UTC ("2025-08-17 15:30:00")
+def _sm_iso(v):
+    return v.replace(" ", "T") + "Z" if isinstance(v, str) else utc_iso(v)
+
+
+def _num(v, digits=None):
+    if v is None:
+        return None
+    v = float(v)
+    return round(v, digits) if digits is not None else v
+
+
+# who the player is, his seasons (one row per club, plus an all-clubs row for a season split between two),
+# and his Transfermarkt value history
+def get_player(conn, player_id):
+    p = conn.execute(text("""
+        SELECT player_id, player_name, known_as, nationality, height_in_cm, preferred_foot, tm_sub_position,
+               fpl_position, birth_date, DATE_PART('year', AGE(CURRENT_DATE, birth_date))::int AS age
+        FROM players WHERE player_id = :id
+    """), {"id": player_id}).mappings().first()
+    if p is None:
+        raise LookupError(f"No player with id {player_id}.")
+
+    seasons = conn.execute(text("""
+        SELECT season, club, main_club, row_type, is_season_view, ranked, position_group, appearances, starts, minutes,
+               goals, assists, xg, xa, rating, yellow_cards, red_cards, market_value_eur
+        FROM player_seasons WHERE player_id = :id
+        ORDER BY season DESC, row_type = 'season_total' DESC, minutes DESC
+    """), {"id": player_id}).mappings().all()
+
+    # club now: this season's FPL squad if he's in one, else his last Premier League club
+    now = conn.execute(text("""
+        SELECT t.matches_name FROM player_season_stats s JOIN teams t ON t.team_name = s.team_name
+        WHERE s.player_id = :id ORDER BY s.season DESC, s.minutes DESC NULLS LAST LIMIT 1
+    """), {"id": player_id}).scalar()
+    shirt = conn.execute(text("""
+        SELECT shirt_number FROM sportmonks_player_matches WHERE player_id = :id AND shirt_number IS NOT NULL
+        ORDER BY kickoff_utc DESC LIMIT 1
+    """), {"id": player_id}).scalar()
+    values = conn.execute(text("""
+        SELECT value_date, market_value_eur FROM player_values
+        WHERE player_id = :id AND market_value_eur IS NOT NULL ORDER BY value_date
+    """), {"id": player_id}).mappings().all()
+    latest_season = conn.execute(text("SELECT MAX(season) FROM player_seasons")).scalar()
+    # Sportmonks keeps one row per match missed; a spell is one category + reason + start date.
+    # "doubtful" is left out: its dates are unreliable (multi-year spells on clubs he never played for)
+    injuries = conn.execute(text("""
+        SELECT category, reason, start_date, MAX(end_date) AS end_date, MAX(games_missed) AS games_missed,
+               MIN(team) AS team
+        FROM sportmonks_sidelined
+        WHERE player_id = :id AND category IN ('injury', 'suspended')
+        GROUP BY category, reason, start_date
+        ORDER BY start_date DESC
+    """), {"id": player_id}).mappings().all()
+
+    view = [s for s in seasons if s["is_season_view"]]
+    return {
+        "id": p["player_id"],
+        "name": p["player_name"],
+        "short_name": p["known_as"] or p["player_name"],
+        "club": now or (view[0]["main_club"] if view else None),
+        "position": p["tm_sub_position"],
+        "position_group": view[0]["position_group"] if view else None,
+        "nationality": p["nationality"],
+        "birth_date": p["birth_date"].isoformat() if p["birth_date"] else None,
+        "age": p["age"],
+        "height_cm": int(p["height_in_cm"]) if p["height_in_cm"] else None,
+        "foot": p["preferred_foot"],
+        "shirt": int(shirt) if shirt is not None else None,
+        "latest_season": latest_season,
+        "seasons": [{
+            "season": s["season"], "club": s["club"], "main_club": s["main_club"],
+            "all_clubs": s["row_type"] == "season_total", "season_view": s["is_season_view"],
+            "appearances": s["appearances"], "starts": int(s["starts"]), "minutes": s["minutes"],
+            "goals": _count(s["goals"]), "assists": _count(s["assists"]), "xg": _num(s["xg"], 2), "xa": _num(s["xa"], 2),
+            "rating": _num(s["rating"], 2), "yellow_cards": _count(s["yellow_cards"]), "red_cards": _count(s["red_cards"]),
+            "value_eur": int(s["market_value_eur"]) if s["market_value_eur"] is not None else None,
+        } for s in seasons],
+        "values": [{"date": v["value_date"].isoformat(), "value_eur": int(v["market_value_eur"])} for v in values],
+        "injuries": [{
+            "category": i["category"], "reason": i["reason"], "team": i["team"],
+            "start": str(i["start_date"])[:10] if i["start_date"] else None,
+            "end": str(i["end_date"])[:10] if i["end_date"] else None,
+            "games_missed": _count(i["games_missed"]),
+        } for i in injuries],
+    }
+
+
+# a percentage's makings, so the Totals view can say "412 of 480"
+RATE_PARTS = {"shot_accuracy_pct": ("shots_on_target", "shots_total"), "pass_accuracy_pct": ("accurate_passes", "passes"),
+              "long_ball_accuracy_pct": ("long_balls_won", "long_balls"), "dribble_success_pct": ("successful_dribbles", "dribble_attempts"),
+              "aerial_win_pct": ("aerials_won", "aerials_total"), "duel_win_pct": ("duels_won", "total_duels"),
+              "save_pct": ("saves", None)}
+
+
+# one season of a player: key numbers, the percentile bars against his position, and his matches
+def get_player_season(conn, player_id, season):
+    s = conn.execute(text("""
+        SELECT * FROM player_seasons WHERE player_id = :id AND season = :season AND is_season_view
+    """), {"id": player_id, "season": season}).mappings().first()
+    if s is None:
+        raise LookupError(f"No {season} Premier League season for player {player_id}.")
+    group = s["position_group"]
+
+    # the bars this position is ranked on, the group's median (the bar's halfway line), and where the player falls (ranked players only)
+    stats = conn.execute(text("""
+        SELECT stat, category, lower_is_better, MAX(group_size) AS group_size,
+               PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY value) AS median
+        FROM player_season_percentiles WHERE season = :season AND position_group = :g
+        GROUP BY stat, category, lower_is_better
+    """), {"season": season, "g": group}).mappings().all()
+    pct = dict(conn.execute(text("""
+        SELECT stat, percentile FROM player_season_percentiles WHERE player_id = :id AND season = :season
+    """), {"id": player_id, "season": season}).all())
+    latest = conn.execute(text("SELECT MAX(season) FROM player_seasons")).scalar()
+
+    bars = []
+    for b in stats:
+        stat = b["stat"]
+        value = s[stat]
+        if stat.endswith("_per90"):
+            total = s[stat[:-6]]
+            parts = None
+        else:
+            total = value
+            num, den = RATE_PARTS.get(stat, (None, None))
+            if stat == "save_pct":
+                parts = [s["saves"], (s["saves"] or 0) + (s["goals_conceded"] or 0)] if s["saves"] is not None else None
+            elif num:
+                parts = [s[num], s[den]] if s[num] is not None else None
+            else:
+                parts = None
+        bars.append({
+            "stat": stat, "category": b["category"], "lower_is_better": b["lower_is_better"],
+            "value": _num(value, 2), "total": _num(total, 2),
+            "parts": [_num(x) for x in parts] if parts else None,
+            "percentile": pct.get(stat), "group_size": b["group_size"], "median": _num(b["median"], 2),
+        })
+
+    matches = conn.execute(text("""
+        SELECT pm.kickoff_utc, pm.home_away, pm.opponent, pm.starter, pm.minutes_played, pm.goals, pm.assists,
+               pm.rating, pm.yellow_cards, pm.red_cards, pm.team,
+               m.match_date, m.home_team, m.away_team, f.home_goals, f.away_goals
+        FROM sportmonks_player_matches pm
+        JOIN sportmonks_fixtures f USING (sportmonks_fixture_id)
+        LEFT JOIN matches m ON m.match_id = pm.match_id
+        WHERE pm.player_id = :id AND pm.season = :season AND pm.league = 'Premier League'
+        ORDER BY pm.kickoff_utc DESC
+    """), {"id": player_id, "season": season}).mappings().all()
+
+    def match_row(r):
+        home = r["home_away"] == "home"
+        gf, ga = (r["home_goals"], r["away_goals"]) if home else (r["away_goals"], r["home_goals"])
+        # short club names come from the results table; a match it doesn't have yet keeps Sportmonks' name and no link
+        opp = (r["away_team"] if home else r["home_team"]) if r["home_team"] else r["opponent"]
+        return {
+            "kickoff": _sm_iso(r["kickoff_utc"]), "date": r["match_date"].isoformat() if r["match_date"] else None,
+            "venue": "H" if home else "A", "opponent": opp, "linked": r["home_team"] is not None,
+            "club": (r["home_team"] if home else r["away_team"]) if r["home_team"] else r["team"],
+            "goals_for": gf, "goals_against": ga,
+            "result": None if gf is None else "W" if gf > ga else "D" if gf == ga else "L",
+            "started": bool(r["starter"]), "minutes": int(r["minutes_played"]),
+            "goals": _count(r["goals"]), "assists": _count(r["assists"]), "rating": _num(r["rating"], 1),
+            "yellow": bool(r["yellow_cards"]), "red": bool(r["red_cards"]),
+        }
+
+    return {
+        "season": season,
+        "current": season == latest,
+        "club": s["club"],
+        "all_clubs": s["row_type"] == "season_total",
+        "position_group": group,
+        "ranked": bool(s["ranked"]),
+        "summary": {
+            "appearances": s["appearances"], "starts": int(s["starts"]), "minutes": s["minutes"],
+            "minutes_share": _num(s["minutes_share"], 3),
+            "goals": _count(s["goals"]), "assists": _count(s["assists"]), "xg": _num(s["xg"], 2), "xa": _num(s["xa"], 2),
+            "rating": _num(s["rating"], 2), "yellow_cards": _count(s["yellow_cards"]), "red_cards": _count(s["red_cards"]),
+            "saves": _count(s["saves"]), "goals_conceded": _count(s["goals_conceded"]),
+            "fpl_points": _count(s["fpl_points"]), "man_of_the_match": _count(s["man_of_the_match"]),
+        },
+        "bars": bars,
+        "matches": [match_row(r) for r in matches],
+    }
+
+
+# ---- league leaders ----
+# One entry per stat card: (key, label, section, column, kind, decimals, extra)
+# kind "total" ranks everyone; "per90"/"pct"/"avg" rank only players with enough minutes (player_seasons.ranked:
+# 900 minutes, or 30% of the club's minutes this season). extra: "gk" = goalkeepers only, "low" = lower is better.
+PLAYER_CARDS = [
+    ("goals", "Top scorer", "Top stats", "goals", "total", 0, ""),
+    ("assists", "Assists", "Top stats", "assists", "total", 0, ""),
+    ("goals_assists", "Goals + assists", "Top stats", "goals_assists", "total", 0, ""),
+    ("rating", "Rating", "Top stats", "rating", "avg", 2, ""),
+    ("minutes", "Minutes played", "Top stats", "minutes", "total", 0, ""),
+    ("man_of_the_match", "Player of the match", "Top stats", "man_of_the_match", "total", 0, ""),
+    ("fpl_points", "FPL points", "Top stats", "fpl_points", "total", 0, ""),
+    ("goals_per90", "Goals per 90", "Attack", "goals_per90", "per90", 2, ""),
+    ("xg", "Expected goals (xG)", "Attack", "xg", "total", 1, ""),
+    ("xg_per90", "xG per 90", "Attack", "xg_per90", "per90", 2, ""),
+    ("shots_per90", "Shots per 90", "Attack", "shots_total_per90", "per90", 1, ""),
+    ("shots_on_target_per90", "Shots on target per 90", "Attack", "shots_on_target_per90", "per90", 1, ""),
+    ("big_chances_missed", "Big chances missed", "Attack", "big_chances_missed", "total", 0, ""),
+    ("penalties_won", "Penalties won", "Attack", "penalties_won", "total", 0, ""),
+    ("chances_created", "Chances created", "Passing", "chances_created", "total", 0, ""),
+    ("big_chances_created", "Big chances created", "Passing", "big_chances_created", "total", 0, ""),
+    ("key_passes_per90", "Key passes per 90", "Passing", "key_passes_per90", "per90", 1, ""),
+    ("accurate_passes_per90", "Accurate passes per 90", "Passing", "accurate_passes_per90", "per90", 1, ""),
+    ("long_balls_per90", "Accurate long balls per 90", "Passing", "long_balls_won_per90", "per90", 1, ""),
+    ("accurate_crosses_per90", "Accurate crosses per 90", "Passing", "accurate_crosses_per90", "per90", 1, ""),
+    ("xa", "Expected assists (xA)", "Passing", "xa", "total", 1, ""),
+    ("xa_per90", "xA per 90", "Passing", "xa_per90", "per90", 2, ""),
+    ("xgi_per90", "xG + xA per 90", "Passing", "xgi_per90", "per90", 2, ""),
+    ("dribbles_per90", "Successful dribbles per 90", "Possession", "successful_dribbles_per90", "per90", 1, ""),
+    ("touches_per90", "Touches per 90", "Possession", "touches_per90", "per90", 1, ""),
+    ("fouls_drawn_per90", "Fouls won per 90", "Possession", "fouls_drawn_per90", "per90", 1, ""),
+    ("defensive_contribution_per90", "Defensive contributions per 90", "Defence", "defensive_contribution_per90", "per90", 1, ""),
+    ("tackles_won_per90", "Tackles won per 90", "Defence", "tackles_won_per90", "per90", 1, ""),
+    ("interceptions_per90", "Interceptions per 90", "Defence", "interceptions_per90", "per90", 1, ""),
+    ("clearances_per90", "Clearances per 90", "Defence", "clearances_per90", "per90", 1, ""),
+    ("blocks_per90", "Blocks per 90", "Defence", "blocked_shots_per90", "per90", 1, ""),
+    ("recoveries_per90", "Recoveries per 90", "Defence", "ball_recoveries_per90", "per90", 1, ""),
+    ("aerials_won_per90", "Aerial duels won per 90", "Defence", "aerials_won_per90", "per90", 1, ""),
+    ("penalties_committed", "Penalties conceded", "Defence", "penalties_committed", "total", 0, ""),
+    ("errors_leading_to_shot", "Errors leading to a shot", "Defence", "errors_leading_to_shot", "total", 0, ""),
+    ("clean_sheets", "Clean sheets", "Goalkeeping", "clean_sheets", "total", 0, "gk"),
+    ("save_pct", "Save percentage", "Goalkeeping", "save_pct", "pct", 1, "gk"),
+    ("saves_per90", "Saves per 90", "Goalkeeping", "saves_per90", "per90", 1, "gk"),
+    ("goals_conceded_per90", "Goals conceded per 90", "Goalkeeping", "goals_conceded_per90", "per90", 2, "gk low"),
+    ("high_claims_per90", "High claims per 90", "Goalkeeping", "good_high_claim_per90", "per90", 1, "gk"),
+    ("penalties_saved", "Penalty saves", "Goalkeeping", "penalties_saved", "total", 0, "gk"),
+    ("fouls_per90", "Fouls committed per 90", "Discipline", "fouls_per90", "per90", 1, ""),
+    ("yellow_cards", "Yellow cards", "Discipline", "yellow_cards", "total", 0, ""),
+    ("red_cards", "Red cards", "Discipline", "red_cards", "total", 0, ""),
+]
+
+# team cards: (key, label, section, column, decimals, extra); every team plays, so no minimum
+TEAM_CARDS = [
+    ("rating", "Rating", "Top stats", "rating", 2, ""),
+    ("goals_per_match", "Goals per match", "Top stats", "goals_per_match", 1, ""),
+    ("conceded_per_match", "Goals conceded per match", "Top stats", "conceded_per_match", 1, "low"),
+    ("possession", "Average possession", "Top stats", "possession", 1, "pct"),
+    ("clean_sheets", "Clean sheets", "Top stats", "clean_sheets", 0, ""),
+    ("shots_per_match", "Shots per match", "Attack", "shots_total", 1, ""),
+    ("shots_on_target_per_match", "Shots on target per match", "Attack", "shots_on_target", 1, ""),
+    ("shots_inside_box_per_match", "Shots inside the box per match", "Attack", "shots_inside_box", 1, ""),
+    ("big_chances_created", "Big chances created", "Attack", "big_chances_created_total", 0, ""),
+    ("corners_per_match", "Corners per match", "Attack", "corners", 1, ""),
+    ("passes_per_match", "Passes per match", "Passing", "passes", 0, ""),
+    ("pass_accuracy", "Pass accuracy", "Passing", "pass_accuracy", 1, "pct"),
+    ("long_passes_per_match", "Accurate long passes per match", "Passing", "successful_long_passes", 1, ""),
+    ("crosses_per_match", "Accurate crosses per match", "Passing", "accurate_crosses", 1, ""),
+    ("tackles_per_match", "Tackles per match", "Defence", "tackles", 1, ""),
+    ("interceptions_per_match", "Interceptions per match", "Defence", "interceptions", 1, ""),
+    ("saves_per_match", "Saves per match", "Defence", "saves", 1, ""),
+    ("fouls_per_match", "Fouls per match", "Discipline", "fouls", 1, ""),
+    ("yellow_cards", "Yellow cards", "Discipline", "yellow_cards_total", 0, ""),
+    ("red_cards", "Red cards", "Discipline", "red_cards_total", 0, ""),
+]
+SECTIONS = ["Top stats", "Attack", "Passing", "Possession", "Defence", "Goalkeeping", "Discipline"]
+
+
+def _ranked(rows, key, low=False):
+    # shared ranks for ties ("1, 1, 3"); rows without a value are left out, never counted as 0
+    rows = sorted((r for r in rows if r.get(key) is not None), key=lambda r: (r[key] if low else -r[key], r["sort_name"]))
+    out, last, rank = [], None, 0
+    for i, r in enumerate(rows):
+        if r[key] != last:
+            rank, last = i + 1, r[key]
+        out.append((rank, r))
+    return out
+
+
+def _player_rows(conn, season):
+    rows = conn.execute(text("""
+        SELECT ps.*, fpl.clean_sheets, fpl.defensive_contribution
+        FROM player_seasons ps
+        LEFT JOIN (
+            SELECT player_id, season, SUM(clean_sheets) AS clean_sheets, SUM(defensive_contribution) AS defensive_contribution
+            FROM player_season_stats GROUP BY player_id, season
+        ) fpl ON fpl.player_id = ps.player_id AND fpl.season = ps.season
+        WHERE ps.season = :season AND ps.is_season_view
+    """), {"season": season}).mappings().all()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["goals_assists"] = None if d["goals"] is None and d["assists"] is None else (d["goals"] or 0) + (d["assists"] or 0)
+        dc = d["defensive_contribution"]
+        d["defensive_contribution_per90"] = float(dc) * 90 / d["minutes"] if dc is not None and d["minutes"] else None
+        d["sort_name"] = d["player_name"]
+        out.append(d)
+    return out
+
+
+def _player_entry(rank, r, col, decimals):
+    v = r[col]
+    return {"rank": rank, "id": r["player_id"], "name": r["player_name"],
+            "club": r["club"].split(" -> ")[-1], "position_group": r["position_group"], "minutes": _count(r["minutes"]),
+            "value": _num(v, decimals) if decimals else _count(v)}
+
+
+# Without stat: every card's top three (cards with no data that season are dropped). With stat: the full ranked list.
+def get_player_leaders(conn, season, stat=None):
+    rows = _player_rows(conn, season)
+    cards = []
+    for key, label, section, col, kind, dec, extra in PLAYER_CARDS:
+        if stat and key != stat:
+            continue
+        # totals list only players who registered one (a list of 400 zeros says nothing); rates need enough minutes
+        pool = [r for r in rows if (r["ranked"] if kind != "total" else (r[col] or 0) > 0) and ("gk" not in extra or r["position_group"] == "GK")]
+        ranked = _ranked([{**r, col: float(r[col]) if r[col] is not None else None} for r in pool], col, "low" in extra)
+        if not ranked:
+            continue
+        entries = ranked if stat else ranked[:3]
+        cards.append({"key": key, "label": label, "section": section, "kind": kind, "decimals": dec, "lower_is_better": "low" in extra,
+                      "unit": "%" if kind == "pct" else "", "count": len(ranked),
+                      "rows": [_player_entry(rk, r, col, dec) for rk, r in entries]})
+    if stat and not cards:
+        raise LookupError(stat)
+    return {"season": season, "sections": SECTIONS, "cards": cards[0] if stat else cards}
+
+
+def _team_rows(conn, season):
+    current = get_current_season(conn)
+    results = {t["team"]: t for t in get_table(conn, season)}
+    stats = conn.execute(text("""
+        SELECT CASE WHEN tm.home_away = 'home' THEN m.home_team ELSE m.away_team END AS team,
+               COUNT(*) AS games,
+               AVG(possession_pct) AS possession, AVG(shots_total) AS shots_total, AVG(shots_on_target) AS shots_on_target,
+               AVG(shots_inside_box) AS shots_inside_box, SUM(big_chances_created) AS big_chances_created_total,
+               AVG(corners) AS corners, AVG(passes) AS passes,
+               100.0 * SUM(successful_passes) / NULLIF(SUM(passes), 0) AS pass_accuracy,
+               AVG(successful_long_passes) AS successful_long_passes, AVG(accurate_crosses) AS accurate_crosses,
+               AVG(tackles) AS tackles, AVG(interceptions) AS interceptions, AVG(saves) AS saves, AVG(fouls) AS fouls,
+               SUM(yellow_cards) AS yellow_cards_total, SUM(red_cards) AS red_cards_total
+        FROM sportmonks_team_matches tm JOIN matches m ON m.match_id = tm.match_id
+        WHERE tm.league = 'Premier League' AND tm.season = :season
+        GROUP BY 1
+    """), {"season": season}).mappings().all()
+    ratings = dict(conn.execute(text("""
+        SELECT CASE WHEN pm.home_away = 'home' THEN m.home_team ELSE m.away_team END, AVG(pm.rating)
+        FROM sportmonks_player_matches pm JOIN matches m ON m.match_id = pm.match_id
+        WHERE pm.league = 'Premier League' AND pm.season = :season AND pm.rating IS NOT NULL
+        GROUP BY 1
+    """), {"season": season}).all())
+    sheets = dict(conn.execute(text(f"""
+        WITH src AS ({"SELECT home_team, away_team, home_goals, away_goals FROM season_schedule WHERE finished" if season == current
+                      else "SELECT home_team, away_team, home_goals, away_goals FROM matches WHERE season = :season AND home_goals IS NOT NULL"})
+        SELECT team, COUNT(*) FILTER (WHERE ga = 0) FROM (
+            SELECT home_team AS team, away_goals AS ga FROM src UNION ALL SELECT away_team, home_goals FROM src
+        ) g GROUP BY team
+    """), {"season": season}).all())
+    out = []
+    for s in stats:
+        d = {k: (float(v) if v is not None and k != "team" else v) for k, v in s.items()}
+        t = results.get(d["team"])
+        if t and t["played"]:
+            d["goals_per_match"] = t["goals_for"] / t["played"]
+            d["conceded_per_match"] = t["goals_against"] / t["played"]
+        d["clean_sheets"] = sheets.get(d["team"])
+        d["rating"] = float(ratings[d["team"]]) if d["team"] in ratings else None
+        d["sort_name"] = d["team"]
+        out.append(d)
+    return out
+
+
+def get_team_leaders(conn, season, stat=None):
+    rows = _team_rows(conn, season)
+    cards = []
+    for key, label, section, col, dec, extra in TEAM_CARDS:
+        if stat and key != stat:
+            continue
+        ranked = _ranked(rows, col, "low" in extra)
+        if not ranked:
+            continue
+        entries = ranked if stat else ranked[:3]
+        cards.append({"key": key, "label": label, "section": section, "decimals": dec, "lower_is_better": "low" in extra,
+                      "unit": "%" if "pct" in extra else "", "count": len(ranked),
+                      "rows": [{"rank": rk, "team": r["team"], "value": _num(r[col], dec) if dec else _count(r[col])} for rk, r in entries]})
+    if stat and not cards:
+        raise LookupError(stat)
+    return {"season": season, "sections": SECTIONS, "cards": cards[0] if stat else cards}

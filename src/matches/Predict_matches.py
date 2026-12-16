@@ -160,6 +160,9 @@ def main():
     m, form, elo, sched = load(eng)
     todo = upcoming_fixtures(m, sched)
     if todo.empty:
+        if not sched.empty and sched["finished"].notna().all() and sched["finished"].all():
+            print("Season complete. No fixtures to predict.")
+            return
         sys.exit("No unplayed fixtures in season_schedule.")
     print(f"Unplayed fixtures to predict: {len(todo)}")
 

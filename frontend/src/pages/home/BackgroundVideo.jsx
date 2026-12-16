@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { reducedMotion } from "../../helpers/motion.js";
+import { Pause, Play } from "lucide-react";
 
-// clips live in public/videos named clip1.mp4, clip2.mp4 ... (up to clip8); missing numbers are skipped
-const SOURCES = Array.from({ length: 8 }, (_, i) => `/videos/clip${i + 1}.mp4`);
+const SOURCES = ["/videos/clip1.mp4", "/videos/clip2.mp4", "/videos/clip3.mp4"];
 const FADE = 1.6; // seconds of crossfade, matches the CSS
 const AHEAD = 8;  // seconds before a clip ends that the next one starts loading
 
@@ -13,6 +12,9 @@ export default function BackgroundVideo() {
   const a = useRef(null);
   const b = useRef(null);
   const [hasVideo, setHasVideo] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const refresh = useRef(null);
 
   useEffect(() => {
     const players = [a.current, b.current];
@@ -30,16 +32,21 @@ export default function BackgroundVideo() {
     });
 
     // plays only while the video can be seen; the fallback drift follows the same rule
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const isStill = () => stopped || hidden || document.hidden || motion.matches || pausedRef.current;
     const sync = () => {
-      const still = hidden || reducedMotion();
+      if (stopped) return;
+      const still = isStill();
       box.current.classList.toggle("still", still);
       if (!started) return;
       if (still) players.forEach(p => p.pause());
+      else if (players[active].ended && players[1-active].readyState >= 2) crossfade();
       else players[active].play().catch(() => {});
     };
 
     // starts the waiting player, fades it in and fades the old one out
     const crossfade = () => {
+      if (isStill() || fading) return;
       const cur = players[active], nxt = players[1 - active];
       fading = true;
       nxt.currentTime = 0;
@@ -52,7 +59,7 @@ export default function BackgroundVideo() {
 
     const onTime = e => {
       const p = e.target;
-      if (p !== players[active] || fading || !p.duration) return;
+      if (isStill() || p !== players[active] || fading || !p.duration) return;
       const left = p.duration - p.currentTime;
       // fetch the next clip shortly before it's needed, not at page load
       if (!queued && left <= AHEAD) { queued = true; loadNext(players[1 - active]).then(() => { if (players[active].ended && !fading) crossfade(); }, () => {}); }
@@ -69,7 +76,11 @@ export default function BackgroundVideo() {
       if ((d >= 1) !== hidden) { hidden = d >= 1; sync(); }
     };
     addEventListener("scroll", onScroll, { passive: true });
+    refresh.current = sync;
+    document.addEventListener("visibilitychange", sync);
+    motion.addEventListener("change", sync);
     onScroll();
+    sync();
 
     loadNext(players[0]).then(() => {
       if (stopped) return;
@@ -82,6 +93,9 @@ export default function BackgroundVideo() {
 
     return () => {
       stopped = true;
+      refresh.current = null;
+      document.removeEventListener("visibilitychange", sync);
+      motion.removeEventListener("change", sync);
       clearTimeout(fadeTimer);
       removeEventListener("scroll", onScroll);
       players.forEach(p => {
@@ -96,6 +110,7 @@ export default function BackgroundVideo() {
   }, []);
 
   return (
+    <>
     <div ref={box} className={`backdrop${hasVideo ? " has-video" : ""}`} aria-hidden="true">
       <div className="footage" />
       <video ref={a} className="clip" muted playsInline preload="auto" />
@@ -103,5 +118,14 @@ export default function BackgroundVideo() {
       <div className="shade" />
       <div className="dim" ref={dim} />
     </div>
+    <button className="background-toggle" aria-label={paused ? "Play background" : "Pause background"}
+      onClick={() => {
+        pausedRef.current = !paused;
+        setPaused(!paused);
+        refresh.current?.();
+      }}>
+      {paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
+    </button>
+    </>
   );
 }

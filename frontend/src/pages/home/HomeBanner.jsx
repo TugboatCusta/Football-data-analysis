@@ -8,7 +8,7 @@ const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "e
 
 // headline and countdown follow the data: next gameweek, its first kick-off, the table leader.
 // the search box stays the last child in every state so typing survives the data arriving.
-export default function HomeBanner({ status, errorText, onRetry, nextGw, opener, table, searchItems, searchRef }) {
+export default function HomeBanner({ status, errorText, onRetry, nextGw, opener, complete, table, searchItems, searchRef }) {
   const [now] = useState(() => new Date());
   const search = <SearchBox items={searchItems} inputRef={searchRef} />;
 
@@ -41,6 +41,15 @@ export default function HomeBanner({ status, errorText, onRetry, nextGw, opener,
     );
   }
 
+  if (complete || !opener?.kickoff) {
+    return <section className="banner">
+      <div className="banner-copy">
+        <h1>{complete ? "Season complete" : `Gameweek ${nextGw}`}</h1>
+        <p>{complete ? "Explore the final standings and results." : "Kick-off times are still to be confirmed."}</p>
+        {search}
+      </div>
+    </section>;
+  }
   const { kickoff: ko, home_team: home, away_team: away } = opener;
   const kick = new Date(ko);
   const dayDiff = Math.round((new Date(dayKey(kick)) - new Date(dayKey(now))) / 864e5);

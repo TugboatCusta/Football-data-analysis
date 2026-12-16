@@ -1,0 +1,42 @@
+.upcoming .mx-head{align-items:center}
+.up-clock{color:var(--accent);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.up-outcomes,.up-duo,.up-watch{display:grid;gap:20px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.up-outcomes{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;text-align:center;color:var(--muted);margin:12px 0}
+.up-outcomes b{display:block;font:600 clamp(26px,3vw,38px) var(--cond);color:var(--text)}
+.up-outcomes .up-pick b,.up-player>b{color:var(--accent)}
+.upcoming .cbar{height:9px}
+.upcoming .cbar span:not(.on):nth-child(2){background:#767e89}
+.up-copy,.up-insights{color:var(--muted);line-height:1.55}
+.up-copy{margin:14px 0}
+.up-copy strong,.up-insights li{color:var(--text)}
+.up-insights{list-style:none;margin:0;padding:0}
+.up-insights li{padding:9px 0}
+.up-insights li+li,.up-player+.up-player{border-top:1px solid var(--line)}
+.upcoming .mx-h{font-size:17px}
+.up-duo{margin:20px 0}
+.up-duo>div{display:grid;gap:5px;justify-items:start}
+.up-duo>div+div{justify-items:end}
+.up-duo b{font:600 22px var(--cond)}
+.upcoming .mx-stat{margin:18px 0}
+.up-watch{margin-top:18px;column-gap:36px}
+.up-watch section>.mx-club-row{margin-bottom:8px}
+.up-player{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:13px 0}
+.up-player small{display:block;margin-top:4px;font-size:13px}
+.up-player>b{font:600 19px var(--cond)}
+.up-player .rp-photo{background:var(--panel-2);color:var(--faint);width:40px;height:40px}
+.upcoming .rp-body .mx-fs-row a{color:inherit}
+@media(max-width:850px){
+  .up-watch{grid-template-columns:1fr}
+  .upcoming .rp-grid{gap:14px}
+}
+@media(max-width:540px){
+  .upcoming .mx-head{grid-template-columns:minmax(0,1fr) 104px minmax(0,1fr)}
+  .upcoming .mx-name{font-size:17px;overflow-wrap:anywhere}
+  .up-clock{font-size:12px}
+  .up-player{gap:8px}
+  .up-duo b{font-size:18px}
+  .up-outcomes{font-size:12px;overflow-wrap:anywhere}
+}
+@media(prefers-reduced-motion:no-preference){
+  .upcoming .cbar{animation:rp-grow .38s var(--ease-out);transform-origin:left}
+}

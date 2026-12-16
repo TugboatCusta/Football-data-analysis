@@ -4,9 +4,20 @@ import { dayKey, kickTime, longDay, shortDay, tzLabel } from "../../helpers/time
 import { EASE_OUT, reducedMotion } from "../../helpers/motion.js";
 import { getJson } from "../../helpers/api.js";
 import { matchUrl, onLink } from "../../helpers/nav.js";
-import ClubBadge from "../../shared-components/ClubBadge.jsx";
+import FixtureTeam from "./FixtureTeam.jsx";
 import FixturePrediction from "./FixturePrediction.jsx";
 import GenieInfo from "./GenieInfo.jsx";
+
+function ResultBadge({ team, scored, conceded }) {
+  if (scored == null || conceded == null) return null;
+  const result = scored > conceded ? "Won" : scored < conceded ? "Lost" : "Drew";
+  return (
+    <span className="ch fx-result">
+      <span className="visually-hidden">{team} {result.toLowerCase()}</span>
+      <b aria-hidden="true" className={result[0]}>{result[0]}</b>
+    </span>
+  );
+}
 
 // ?gw=12 in the address opens that gameweek
 const gwFromUrl = (gameweeks, nextGw) => {
@@ -60,17 +71,17 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
   useEffect(() => {
     const url = new URL(location.href);
     if (gw === nextGw) url.searchParams.delete("gw"); else url.searchParams.set("gw", gw);
-    history.replaceState(null, "", url);
+    history.replaceState(history.state, "", url);
   }, [gw, nextGw]);
 
   const ahead = gw > nextGw;
   const back = () => { go(nextGw, ahead ? "left" : "right"); heading.current.focus(); };
-  const title = gw === nextGw ? "Upcoming fixtures" : ahead ? "Fixtures" : "Results";
-
-  const matches = gameweeks[gw];
-  const first = matches.length ? shortDay(matches[0].kickoff) : null, last = matches.length ? shortDay(matches.at(-1).kickoff) : null;
+  const matches = gameweeks[gw] ?? [];
+  const dated = matches.filter(m => m.kickoff);
+  const first = shortDay(dated[0]?.kickoff), last = shortDay(dated.at(-1)?.kickoff);
   const dates = !matches.length ? "No matches" : first === last ? first : `${first} – ${last}`;
   const played = matches.every(m => m.finished);
+  const title = matches.length && played ? "Results" : gw === nextGw ? "Upcoming fixtures" : "Fixtures";
   const days = {};
   matches.forEach(m => (days[dayKey(m.kickoff)] ??= []).push(m));
   // the model's chances for a match not yet played, keyed by home and away team
@@ -96,7 +107,7 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
           <span aria-live="polite">Gameweek {gw} · {dates}{played ? "" : ` · times in ${tzLabel}`}</span>
           {gw !== nextGw && (
             <button className="gw-back" onClick={back}>
-              {ahead && <ChevronsLeft size={14} strokeWidth={2.2} aria-hidden="true" />}Back to upcoming{!ahead && <ChevronsRight size={14} strokeWidth={2.2} aria-hidden="true" />}
+              {ahead && <ChevronsLeft size={14} strokeWidth={2.2} aria-hidden="true" />}Back to GW {nextGw}{!ahead && <ChevronsRight size={14} strokeWidth={2.2} aria-hidden="true" />}
             </button>
           )}
         </div>
@@ -105,9 +116,9 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
       <div className="gw-body" ref={body}>
         <div ref={list}>
           {/* labels the columns once, instead of on every row: the Genie over the chances, home and away over the teams */}
-          {anyChances && (
+          {matches.length > 0 && (
             <div className="genie-h">
-              <GenieInfo trainedUpTo={predictions.trained_up_to} />
+              {anyChances && <GenieInfo trainedUpTo={predictions.trained_up_to} />}
               <span className="gh-h" aria-hidden="true">Home</span>
               <span className="gh-a" aria-hidden="true">Away</span>
             </div>
@@ -119,23 +130,30 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
               {ds.map(m => chanceFor(m) ? (
                 <FixturePrediction key={m.home_team + m.away_team} m={m} p={chanceFor(m)} time={kickTime(m.kickoff)} />
               ) : (
-                <div className="fx" key={m.home_team + m.away_team}>
-                  <span className="h"><span className="name">{m.home_team}</span><ClubBadge team={m.home_team} /></span>
+                <div className="fx fx-exp" key={m.home_team + m.away_team}>
+                  <span className="h">
+                    {m.finished && <ResultBadge team={m.home_team} scored={m.home_goals} conceded={m.away_goals} />}
+                    <FixtureTeam team={m.home_team} home />
+                  </span>
                   {/* the score only shows once the match is finished; until then the kick-off time */}
-                  <a className={`mid${m.finished ? " score" : ""}`} href={matchUrl(m.home_team, m.away_team)} onClick={onLink}
+                  <a className={`mid fx-time${m.finished ? " score" : ""}`} href={matchUrl(m.home_team, m.away_team)} onClick={onLink}
                     aria-label={`Match page, ${m.home_team} ${m.finished ? `${m.home_goals}, ${m.away_team} ${m.away_goals}` : `v ${m.away_team}`}`}>
                     {m.finished ? `${m.home_goals}–${m.away_goals}` : kickTime(m.kickoff)}
                   </a>
-                  <span className="a"><ClubBadge team={m.away_team} /><span className="name">{m.away_team}</span></span>
+                  <span className="a">
+                    <FixtureTeam team={m.away_team} />
+                    {m.finished && <ResultBadge team={m.away_team} scored={m.away_goals} conceded={m.home_goals} />}
+                  </span>
                 </div>
               ))}
             </div>
           ))}
         </div>
       </div>
-      {/* until the Genie has chances for this week, say they're coming */}
       {!played && !anyChances && (
-        <div className="pred"><ChartLine size={18} aria-hidden="true" />Home, draw and away chances from the match model will show on each fixture once it's trained.</div>
+        <div className="pred" role="status"><ChartLine size={18} aria-hidden="true" />
+          {predictions === undefined ? "Loading predictions…" : "Predictions are unavailable for this gameweek."}
+        </div>
       )}
     </section>
   );

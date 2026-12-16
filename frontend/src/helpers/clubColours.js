@@ -57,3 +57,11 @@ export function pairColours(home, away) {
   const a = options(away).find(c => apart(h, c));
   return [h, a];
 }
+
+// text on a club colour: the club's second colour when it reads at WCAG AA (4.5:1), else white or near-black
+const luminance = hex => { const [r, g, b] = toLin(hex); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+export function readableInk(bg, fg) {
+  if (fg && contrast(bg, fg) >= 4.5) return fg;
+  return contrast(bg, "#ffffff") >= contrast(bg, "#0b0c0e") ? "#ffffff" : "#0b0c0e";
+}

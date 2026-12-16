@@ -2,7 +2,7 @@
 export default function Footer({ children }) {
   return (
     <footer>
-      Fixtures and results: Fantasy Premier League. Match stats: football-data.co.uk. Players: Fantasy Premier League and Transfermarkt. Predictions are analysis, not betting advice.
+      Fixtures and results: Fantasy Premier League. Match stats: football-data.co.uk. Players: Fantasy Premier League, Sportmonks and Transfermarkt. Predictions are analysis, not betting advice.
       {children && <span className="updated">{children}</span>}
     </footer>
   );

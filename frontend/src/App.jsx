@@ -1,12 +1,36 @@
-import { useEffect, useRef, useState } from "react";
+import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { EASE_OUT, reducedMotion } from "./helpers/motion.js";
+import { navigate } from "./helpers/nav.js";
 import TopBar from "./shared-components/TopBar.jsx";
 import HomePage from "./pages/home/HomePage.jsx";
 import MatchPage from "./pages/match/MatchPage.jsx";
+import PlayerPage from "./pages/player/PlayerPage.jsx";
+import LeaguePage from "./pages/league/LeaguePage.jsx";
+import TeamPage from "./pages/team/TeamPage.jsx";
 
 // site shell: the top bar and the current page, picked from the address
 export default function App() {
   const searchRef = useRef(null);
+  const searchRequested = useRef(false);
   const [address, setAddress] = useState(location.pathname + location.search);
+  const path = address.split("?")[0];
+  const viewingClubFromHome = path === "/team" && !!history.state?.homeReturn;
+  const previousPath = useRef(path);
+
+  useLayoutEffect(() => {
+    const from = previousPath.current;
+    previousPath.current = path;
+    const opening = from === "/" && path === "/league";
+    const returning = from === "/league" && path === "/";
+    if (!(opening || returning) || reducedMotion()) return;
+
+    const transition = document.getElementById("main")?.animate?.(
+      [{ opacity: 0.5, translate: opening ? "14px" : "-14px" },
+       { opacity: 1, translate: "0px" }],
+      { duration: 260, easing: EASE_OUT },
+    );
+    return () => transition?.cancel();
+  }, [path]);
 
   // in-app links and the browser's back/forward both change the page
   useEffect(() => {
@@ -16,10 +40,22 @@ export default function App() {
     return () => { removeEventListener("navigate", onNav); removeEventListener("popstate", onNav); };
   }, []);
 
-  const focusSearch = () => {
+  useLayoutEffect(() => {
+    if (path === "/" && searchRequested.current) {
+      searchRequested.current = false;
+      searchRef.current?.focus({ preventScroll: true });
+    }
+  }, [path]);
+
+  const focusSearch = useCallback(() => {
+    if (path !== "/") {
+      searchRequested.current = true;
+      navigate("/");
+      return;
+    }
     searchRef.current?.focus({ preventScroll: true });
     scrollTo({ top: 0 }); // instant: keyboard shortcuts shouldn't animate
-  };
+  }, [path]);
 
   // Ctrl K (Cmd K on Mac) jumps to search
   useEffect(() => {
@@ -28,13 +64,23 @@ export default function App() {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, []);
+  }, [focusSearch]);
 
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
-      <TopBar onSearch={focusSearch} />
-      {address.startsWith("/match?") ? <MatchPage key={address} /> : <HomePage searchRef={searchRef} />}
+      <TopBar onSearch={focusSearch} home={path === "/"} />
+      {/* Preserve the open table, forecasts and gameweek while visiting a club. */}
+      {(path === "/" || viewingClubFromHome) &&
+        <Activity mode={viewingClubFromHome ? "hidden" : "visible"}>
+          <HomePage searchRef={searchRef} hidden={viewingClubFromHome} />
+        </Activity>}
+      {path === "/" ? null
+        : address.startsWith("/match?") ? <MatchPage key={address} />
+        : address.startsWith("/player?") ? <PlayerPage key={address.split("&")[0]} />
+        : path === "/team" || path === "/teams" ? <TeamPage key={address} />
+        : address.startsWith("/league") ? <LeaguePage />
+        : <HomePage searchRef={searchRef} />}
     </>
   );
 }

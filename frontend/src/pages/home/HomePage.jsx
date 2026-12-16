@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { clubs } from "../../data/clubs.js";
 import { getJson } from "../../helpers/api.js";
+import { playerUrl, teamUrl } from "../../helpers/nav.js";
 import { shortDay, kickTime, tzLabel } from "../../helpers/time.js";
 import Footer from "../../shared-components/Footer.jsx";
 import PlaceholderPanel from "../../shared-components/PlaceholderPanel.jsx";
@@ -14,7 +15,7 @@ import NewsPanel from "./NewsPanel.jsx";
 
 
 // home page: video background, banner with countdown and search, then the three columns of panels
-export default function HomePage({ searchRef }) {
+export default function HomePage({ searchRef, hidden = false }) {
   // status is "loading", "error" or "ready"
   const [state, setState] = useState({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -25,12 +26,13 @@ export default function HomePage({ searchRef }) {
     Promise.all([
       getJson("/fixtures", abort.signal),
       getJson("/table", abort.signal),
-      getJson("/players/top-values?limit=5", abort.signal),
+      getJson("/players/top-values?limit=5", abort.signal).catch(() => null),
     ])
       .then(([fixtures, table, values]) => {
-        // the API answered but the schedule is empty: say how to fill it
-        if (!fixtures.gameweeks[fixtures.next_gameweek]?.length) {
-          setState({ status: "error", errorText: "No fixtures in the database yet. Run src/matches/Load_fpl_fixtures.py, then try again." });
+        if (abort.signal.aborted) return;
+        // A blank gameweek is valid as long as the season has other fixtures.
+        if (!Object.values(fixtures.gameweeks).some(week => week.length)) {
+          setState({ status: "error", errorText: "The fixture schedule is unavailable. Try again later." });
           return;
         }
         setState({ status: "ready", fixtures, table, values });
@@ -41,14 +43,30 @@ export default function HomePage({ searchRef }) {
     return () => abort.abort();
   }, [attempt]);
 
+  // every player for the search box; loads on its own so the page never waits on it
+  const [players, setPlayers] = useState([]);
+  useEffect(() => {
+    const abort = new AbortController();
+    getJson("/players", abort.signal).then(setPlayers).catch(() => {});
+    return () => abort.abort();
+  }, []);
+
   const retry = useCallback(() => { setState({ status: "loading" }); setAttempt(a => a + 1); }, []);
 
   const searchItems = useMemo(() => [
-    ...Object.keys(clubs).map(t => ({ name: t, kind: "Team", club: t })),
-    ...(state.values?.players ?? []).map(p => ({ name: p.player_name, kind: "Player", club: p.club }))
-  ], [state.values]);
+    ...Object.keys(clubs).map(t => ({ name: t, kind: "Team", club: t, url:teamUrl(t) })),
+    // players at a club this season first
+    ...[...players].sort((a, b) => b.season.localeCompare(a.season))
+      .map(p => ({ name: p.name, short_name: p.short_name, kind: "Player", club: p.club, url: playerUrl(p.id) })),
+  ], [players]);
 
   const ready = state.status === "ready";
+  useLayoutEffect(() => {
+    if (!ready || history.state?.homeScroll == null) return;
+    const { homeScroll, ...rest } = history.state;
+    scrollTo({ top: homeScroll, behavior: "instant" });
+    history.replaceState(rest, "");
+  }, [ready]);
   const { fixtures, table, values } = state;
   const nextGw = fixtures?.next_gameweek;
 
@@ -60,12 +78,13 @@ export default function HomePage({ searchRef }) {
         errorText={state.errorText}
         onRetry={retry}
         nextGw={nextGw}
-        opener={ready ? fixtures.gameweeks[nextGw][0] : null}
+        opener={fixtures?.gameweeks[nextGw]?.[0]}
+        complete={ready && Object.values(fixtures.gameweeks).every(week => week.every(m => m.finished))}
         table={table}
         searchItems={searchItems}
         searchRef={searchRef}
       />
-      <main className="hub" id="main" aria-busy={state.status === "loading"}>
+      <main className="hub" id={hidden ? undefined : "main"} aria-busy={state.status === "loading"}>
         <div className="col left">
           <LeaguesPanel />
           {ready
@@ -78,9 +97,9 @@ export default function HomePage({ searchRef }) {
             : <PlaceholderPanel title="Upcoming fixtures" rows={8} status={state.status} />}
         </div>
         <div className="col right">
-          {ready
+          {ready && values?.players?.length > 0
             ? <TransferValuesPanel values={values} />
-            : <PlaceholderPanel title="Transfer value" rows={5} status={state.status} />}
+            : <PlaceholderPanel title="Transfer value" rows={5} status={ready ? "error" : state.status} />}
           <NewsPanel />
         </div>
       </main>

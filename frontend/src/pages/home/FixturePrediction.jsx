@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import ClubBadge from "../../shared-components/ClubBadge.jsx";
+import FixtureTeam from "./FixtureTeam.jsx";
 import { matchUrl, onLink } from "../../helpers/nav.js";
 
 const pct = p => `${Math.round(p * 100)}%`;
@@ -28,17 +28,18 @@ export default function FixturePrediction({ m, p, time }) {
   const pickName = p.pick === "H" ? `${p.home_team} win` : p.pick === "A" ? `${p.away_team} win` : "Draw";
   return (
     <div className={`fx-x${open ? " open" : ""}`}>
+      {/* Only the arrow expands the forecast. Clubs and kickoff have separate destinations. */}
       <div className="fx-row">
-        <button className="fx fx-exp" aria-expanded={open} aria-controls={id} onClick={() => setOpen(o => !o)}>
-          <span className="h"><Chance side="Home" value={p.home_win} on={p.pick === "H"} /><span className="name">{m.home_team}</span><ClubBadge team={m.home_team} /></span>
-          <span className="mid">{time}</span>
-          <span className="a"><ClubBadge team={m.away_team} /><span className="name">{m.away_team}</span><Chance side="Away" value={p.away_win} on={p.pick === "A"} /></span>
-          <ChevronDown className="chev" size={16} strokeWidth={2.2} aria-hidden="true" />
-        </button>
-        {/* sits over the time; a sibling of the row button, since a link can't go inside a button */}
-        <a className="fx-go" href={matchUrl(m.home_team, m.away_team)} onClick={onLink} aria-label={`Match page, ${m.home_team} v ${m.away_team}`} />
+        <div className="fx fx-exp">
+          <span className="h"><Chance side="Home" value={p.home_win} on={p.pick === "H"} /><FixtureTeam team={m.home_team} home /></span>
+          <a className="mid fx-time" href={matchUrl(m.home_team, m.away_team)} onClick={onLink} aria-label={`${time}, match page, ${m.home_team} v ${m.away_team}`}>{time}</a>
+          <span className="a"><FixtureTeam team={m.away_team} /><Chance side="Away" value={p.away_win} on={p.pick === "A"} /></span>
+          <button className="fx-open" aria-expanded={open} aria-controls={id} aria-label={`Genie detail, ${m.home_team} v ${m.away_team}`} onClick={() => setOpen(o => !o)}>
+            <ChevronDown className="chev" size={16} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        </div>
       </div>
-      <div className="xd" id={id} role="region" aria-label={`Genie detail, ${m.home_team} v ${m.away_team}`}>
+      <div className="xd" id={id} role="region" aria-hidden={!open} aria-label={`Genie detail, ${m.home_team} v ${m.away_team}`}>
         <div>
           <div className="xd-in">
             {/* the three-part bar; the Genie's most likely result is the bright part */}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RotateCw } from "lucide-react";
 import { euros, getJson } from "../../helpers/api.js";
+import { onLink, playerUrl } from "../../helpers/nav.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
 
 const GROUPS = [["GKP", "Goalkeepers"], ["DEF", "Defenders"], ["MID", "Midfielders"], ["FWD", "Forwards"]];
@@ -9,7 +10,7 @@ const monthYear = d => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 const xg = v => (v == null ? "—" : v.toFixed(1));
 
 // one club's players this season, grouped by position, most minutes first
-function SquadTable({ squad }) {
+export function SquadTable({ squad }) {
   const newest = squad.players.reduce((d, p) => (p.value_date && p.value_date > d ? p.value_date : d), "");
   return (
     <>
@@ -36,7 +37,7 @@ function SquadTable({ squad }) {
                 <tr key={p.name} className={p.minutes ? "" : "idle"}>
                   <th scope="row">
                     {/* full name, or the shorter FPL name on narrow screens */}
-                    <span className="sq-name"><span className="sq-full">{p.name}</span><span className="sq-short" aria-hidden="true">{p.short_name}</span></span>
+                    <a className="sq-name" href={playerUrl(p.id)} onClick={onLink}><span className="sq-full">{p.name}</span><span className="sq-short" aria-hidden="true">{p.short_name}</span></a>
                     <span className="sq-meta">{[p.nationality, p.age != null && `${p.age}`].filter(Boolean).join(" · ")}</span>
                   </th>
                   <td>{p.starts ?? "—"}</td>
@@ -88,7 +89,7 @@ export default function Squads({ home, away }) {
           <button className="retry" onClick={() => { setState({ status: "loading" }); setAttempt(a => a + 1); }}><RotateCw size={16} aria-hidden="true" />Try again</button>
         </div>
       )}
-      {state.status === "ready" && <SquadTable squad={state.squads[team]} />}
+      {state.status === "ready" && <div className="rp-change" key={team}><SquadTable squad={state.squads[team]} /></div>}
     </div>
   );
 }

@@ -3,7 +3,17 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'exclude-local-preview',
+      apply: 'build',
+      transformIndexHtml: {
+        order: 'pre',
+        handler: html => html.replace(/<!-- impeccable-live-start -->[\s\S]*?<!-- impeccable-live-end -->/g, ''),
+      },
+    },
+  ],
   server: {
     // in development, /api/... is forwarded to the FastAPI server (run it with uvicorn on port 8000)
     proxy: {

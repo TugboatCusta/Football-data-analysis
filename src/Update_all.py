@@ -1,6 +1,6 @@
 # Refresh everything in one go: download this season's CSV from football-data.co.uk, then rebuild the tables in order.
 # Run it by hand when you want new results (nothing runs on app startup).
-# If the downloaded CSV has no new matches it stops there, unless --force.
+# With no new matches, only refresh transfers unless --force is set.
 # --dry-run downloads and compares without saving the CSV or running anything.
 
 import argparse
@@ -23,7 +23,9 @@ STEPS = [
     "src/matches/Form_and_features.py",
     "src/matches/Elo.py",
     "src/matches/Load_fpl_fixtures.py",
+    "src/players/Load_sportmonks.py",   # refetches only current-season pages; leagues the plan no longer covers are skipped
     "src/matches/Predict_matches.py",
+    "src/players/Load_transfers.py",
 ]
 
 
@@ -71,7 +73,9 @@ def main():
         print(f"Dry run: {added} new matches, nothing saved.")
         return
     if added == 0 and not args.force:
-        print("No new matches, nothing to update. Use --force to rebuild anyway.")
+        print("No new matches. Refreshing transfers only.", flush=True)
+        subprocess.run([sys.executable, str(PROJECT_DIR / "src/players/Load_transfers.py")],
+                       cwd=PROJECT_DIR, check=True)
         return
 
     path.write_bytes(content)

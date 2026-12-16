@@ -84,7 +84,7 @@ export function FormStrip({ m }) {
 // recent meetings: a rivalry summary (wins, draws, goals) over a split bar, then each meeting as a result row
 export function Meetings({ m }) {
   const h = m.home.name, a = m.away.name, games = m.meetings;
-  if (!games.length) return <p className="mx-muted">These teams haven't met in the Premier League since 2020-21.</p>;
+  if (!games.length) return <p className="mx-muted">No previous meetings in this selection.</p>;
   // goals and results from the home team's side of this fixture, whichever ground each meeting was at
   let w = 0, d = 0, l = 0, gh = 0, ga = 0, both = 0;
   games.forEach(g => {
@@ -118,7 +118,7 @@ export function Meetings({ m }) {
             <li key={g.date}>
               <span className="h2h-dt">{shortDate(g.date)} {g.date.slice(0, 4)}</span>
               <span className={`h2h-side h${win === "h" ? " won" : ""}`}><span className="h2h-nm">{g.home_team}</span><ClubBadge team={g.home_team} /></span>
-              <span className="h2h-sc">{g.home_goals}–{g.away_goals}</span>
+              <a className="h2h-sc" onClick={onLink} href={matchUrl(g.home_team,g.away_team,g.date)} aria-label={`${g.home_team} ${g.home_goals}–${g.away_goals} ${g.away_team}, ${g.date}`}>{g.home_goals}–{g.away_goals}</a>
               <span className={`h2h-side a${win === "a" ? " won" : ""}`}><ClubBadge team={g.away_team} /><span className="h2h-nm">{g.away_team}</span></span>
             </li>
           );
@@ -133,11 +133,11 @@ const STAT_ROWS = [
   ["xg", "Expected goals (xG)"], ["shots", "Shots"], ["shots_on_target", "Shots on target"],
   ["corners", "Corners"], ["fouls", "Fouls"], ["yellow_cards", "Yellow cards"], ["red_cards", "Red cards"],
 ];
-export function StatsCompare({ m }) {
+export function StatsCompare({ m, compact = false }) {
   if (!m.stats) return <p className="mx-muted">{m.finished ? "Match stats aren't in yet." : "Match stats show here once the game is played."}</p>;
   return (
     <div className="mx-stats">
-      {STAT_ROWS.map(([k, label]) => {
+      {STAT_ROWS.slice(0,compact ? 4 : undefined).map(([k, label]) => {
         const [a, b] = m.stats[k];
         if (a == null || b == null) return <div className="mx-stat" key={k}><span>—</span><span className="mx-stat-l">{label} (not recorded)</span><span>—</span></div>;
         const tot = a + b || 1;
@@ -150,7 +150,6 @@ export function StatsCompare({ m }) {
           </div>
         );
       })}
-      <p className="mx-muted">Half time {m.stats.half_time[0]}–{m.stats.half_time[1]} · Referee {m.stats.referee}</p>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { allClubs, logoUrl } from "../data/clubs.js";
+import { readableInk } from "../helpers/clubColours.js";
 
 // club logo, or a colour badge with the club code when the logo file is missing
 export default function ClubBadge({ team }) {
@@ -9,11 +10,11 @@ export default function ClubBadge({ team }) {
   const [code, bg, fg] = club;
 
   if (missing) {
-    return <span className="chip" style={{ background: bg, color: fg }} aria-hidden="true">{code}</span>;
+    return <span className="chip" style={{ background: bg, color: readableInk(bg, fg) }} aria-hidden="true">{code}</span>;
   }
   return (
     <span className="chip crest" aria-hidden="true">
-      <img src={logoUrl(code)} alt="" loading="lazy" onError={() => setMissing(true)} />
+      <img src={logoUrl(code)} alt="" width="24" height="24" loading="lazy" onError={() => setMissing(true)} />
     </span>
   );
 }
