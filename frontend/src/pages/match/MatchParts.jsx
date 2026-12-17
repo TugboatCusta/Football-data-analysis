@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
 import { pairColours } from "../../helpers/clubColours.js";
 import { kickTime, longDay, shortDay, tzLabel } from "../../helpers/time.js";
-import { matchUrl, onLink } from "../../helpers/nav.js";
+import { matchUrl, onLink, teamUrl } from "../../helpers/nav.js";
 
 // building blocks for the match page; each takes the /match response (m) or a piece of it
 
@@ -23,9 +23,10 @@ export const When = ({ m }) =>
 
 // a team name with its crest, as a column (header) or a row (lists)
 export function Club({ name, big }) {
-  return big
-    ? <span className="mx-club"><span className="mx-crest"><ClubBadge team={name} /></span><span className="mx-name">{name}</span></span>
-    : <span className="mx-club-row"><ClubBadge team={name} /><span>{name}</span></span>;
+  return <a href={teamUrl(name)} onClick={onLink} className={big ? "mx-club" : "mx-club-row"}>
+    {big ? <span className="mx-crest"><ClubBadge team={name} /></span> : <ClubBadge team={name} />}
+    <span className={big ? "mx-name" : undefined}>{name}</span>
+  </a>;
 }
 
 // league position and points

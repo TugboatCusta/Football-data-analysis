@@ -4,6 +4,7 @@ import { navigate } from "./helpers/nav.js";
 import TopBar from "./shared-components/TopBar.jsx";
 import HomePage from "./pages/home/HomePage.jsx";
 import MatchPage from "./pages/match/MatchPage.jsx";
+import MatchesPage from "./pages/matches/MatchesPage.jsx";
 import PlayerPage from "./pages/player/PlayerPage.jsx";
 import LeaguePage from "./pages/league/LeaguePage.jsx";
 import TeamPage from "./pages/team/TeamPage.jsx";
@@ -20,8 +21,12 @@ export default function App() {
   useLayoutEffect(() => {
     const from = previousPath.current;
     previousPath.current = path;
-    const opening = from === "/" && path === "/league";
-    const returning = from === "/league" && path === "/";
+    const linked = (parent, child) =>
+      (parent === "/" && child === "/league") ||
+      (parent === "/matches" && (child === "/match" || child === "/team")) ||
+      (parent === "/match" && child === "/team");
+    const opening = linked(from, path);
+    const returning = linked(path, from);
     if (!(opening || returning) || reducedMotion()) return;
 
     const transition = document.getElementById("main")?.animate?.(
@@ -76,6 +81,7 @@ export default function App() {
           <HomePage searchRef={searchRef} hidden={viewingClubFromHome} />
         </Activity>}
       {path === "/" ? null
+        : path === "/matches" ? <MatchesPage />
         : address.startsWith("/match?") ? <MatchPage key={address} />
         : address.startsWith("/player?") ? <PlayerPage key={address.split("&")[0]} />
         : path === "/team" || path === "/teams" ? <TeamPage key={address} />

@@ -10,14 +10,22 @@ const previewTabs = ["Overview","Predictions","Team stats","Players","H2H"].map(
 function Header({ m }) {
   return (
     <header className="mx-head">
-      <div className="mx-side"><Club name={m.home.name} big />{m.finished ? <Scorers m={m} side="home" /> : m.current_season && <span className="mx-tl"><TableLine t={m.home} /></span>}</div>
+      <div className="mx-side">
+        <Club name={m.home.name} big />
+        <small className="mx-tl">Home</small>
+        {m.finished ? <Scorers m={m} side="home" /> : m.current_season && <span className="mx-tl"><TableLine t={m.home} /></span>}
+      </div>
       <div className="mx-mid">
         <Centre m={m} />
         {!m.finished && <Countdown kickoff={m.kickoff}/>}
         <span className="mx-when"><When m={m} /></span>
         {m.finished && m.stats && <span className="mx-tl">HT {m.stats.half_time.join("–")} {m.stats.referee && <> · {m.stats.referee}</>}</span>}
       </div>
-      <div className="mx-side"><Club name={m.away.name} big />{m.finished ? <Scorers m={m} side="away" /> : m.current_season && <span className="mx-tl"><TableLine t={m.away} /></span>}</div>
+      <div className="mx-side">
+        <Club name={m.away.name} big />
+        <small className="mx-tl">Away</small>
+        {m.finished ? <Scorers m={m} side="away" /> : m.current_season && <span className="mx-tl"><TableLine t={m.away} /></span>}
+      </div>
     </header>
   );
 }

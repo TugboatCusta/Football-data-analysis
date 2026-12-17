@@ -52,8 +52,10 @@ export default function TopBar({ onSearch, home }) {
         {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
       </button>
       <nav className="nav" id="site-nav" aria-label="Sections">
-        {LINKS.map(l => l === "Teams"
-          ? <a key={l} href="/teams" onClick={e=>{setMenuOpen(false);onLink(e);}}>{l}</a>
+        {LINKS.map(l => l === "Teams" || l === "Matches"
+          ? <a key={l} href={"/" + l.toLowerCase()}
+              aria-current={location.pathname === "/" + l.toLowerCase() ? "page" : undefined}
+              onClick={e=>{setMenuOpen(false);onLink(e);}}>{l}</a>
           : <a key={l} aria-disabled="true" title="Coming soon">{l}</a>)}
       </nav>
     </header>

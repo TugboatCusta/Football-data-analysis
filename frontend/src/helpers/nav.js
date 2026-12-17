@@ -2,6 +2,10 @@
 // in-app entries are marked, so a Back button knows the previous page is ours
 export const navigate = url => {
   const entry = { inApp: true };
+  if (location.pathname === "/matches" && url.startsWith("/match?")) entry.fromMatches = true;
+  if (["/matches", "/match"].includes(location.pathname) && url.startsWith("/team?")) {
+    entry.matchReturn = location.pathname + location.search + location.hash;
+  }
   if (location.pathname === "/" && url.startsWith("/team?")) {
     entry.homeReturn = location.pathname + location.search + location.hash;
     history.replaceState({ ...history.state, homeScroll: scrollY }, "");

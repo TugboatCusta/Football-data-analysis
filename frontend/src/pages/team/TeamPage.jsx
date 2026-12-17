@@ -209,11 +209,11 @@ function Profile({team}){
 
 export default function TeamPage(){
   const name=new URLSearchParams(location.search).get("name");
-  const homeReturn=name && history.state?.homeReturn;
-  const back=homeReturn ? onBack : onLink;
+  const returnUrl=name && (history.state?.homeReturn || history.state?.matchReturn);
+  const back=returnUrl ? onBack : onLink;
   useEffect(()=>{document.title=(name||"Teams")+" · FotGenie";return ()=>{document.title="FotGenie · Premier League";};},[name]);
   return <><main id="main" className="mx-page tm-page">
-    <div className="tm-tools"><a className="mx-back" href={homeReturn || (name?"/teams":"/")} onClick={back}><ChevronLeft size={16}/>{homeReturn?"Back":name?"Teams":"Home"}</a>
+    <div className="tm-tools"><a className="mx-back" href={returnUrl || (name?"/teams":"/")} onClick={back}><ChevronLeft size={16}/>{returnUrl?"Back":name?"Teams":"Home"}</a>
       {name && <select aria-label="Switch club" value={name} onChange={e=>navigate(teamUrl(e.target.value))}>
         {[...new Set([name,...names])].sort().map(n=><option key={n}>{n}</option>)}</select>}</div>
     {name?<Profile team={name}/>:<Directory/>}

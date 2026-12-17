@@ -1,10 +1,10 @@
-import { dayMonthYear, shortDay, kickTime } from "../../helpers/time.js";
+import { shortDay, kickTime } from "../../helpers/time.js";
+import RecentForm from "../../shared-components/RecentForm.jsx";
 import { matchUrl, onLink, teamUrl } from "../../helpers/nav.js";
 import { useSlideTo } from "../../helpers/useSlideTo.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
 
 const VIEWS = [["all", "All"], ["home", "Home"], ["away", "Away"], ["last5", "Last 5"]];
-const RESULT = { W: "Won", D: "Drew", L: "Lost" };
 
 // where each place leads; only on the full-season table, where the places mean something
 const zone = pos => (pos <= 4 ? "cl" : pos === 5 ? "el" : pos >= 18 ? "rel" : "");
@@ -45,7 +45,6 @@ export default function LeagueTable({ rows, season, current, view, onView, highl
           </thead>
           <tbody>
             {rows.map(r => {
-              const form = r.form ?? "";
               return (
                 <tr key={r.team} data-selected={r.team===highlight || undefined} className={zones ? zone(r.position) : undefined}>
                   <td className="lg-pos">{r.position}</td>
@@ -56,26 +55,7 @@ export default function LeagueTable({ rows, season, current, view, onView, highl
                   <td>{r.goal_difference > 0 ? `+${r.goal_difference}` : r.goal_difference}</td>
                   <td className="lg-pts">{r.points}{r.deducted ? <sup title={`${r.deducted} points deducted`}>*</sup> : null}</td>
                   <td className="lg-form-c">
-                    <span className="lg-form" role="group" aria-label="Recent matches, oldest first">
-                      {[...form].map((x, k) => {
-                        const game = r.form_matches?.[k];
-                        const badge = <b className={`${x}${k === form.length - 1 ? " last" : ""}`}>{x}</b>;
-                        if (!game) return <span key={k} title={RESULT[x]}>{badge}</span>;
-                        const { home, opponent, gf, ga, date } = game;
-                        const [host, guest, h, a] = home ? [r.team, opponent, gf, ga] : [opponent, r.team, ga, gf];
-                        const score = `${host} ${h}–${a} ${guest}`;
-                        return (
-                          <a key={date} href={matchUrl(host, guest, date)} onClick={onLink}
-                            aria-label={`${r.team} ${RESULT[x].toLowerCase()}, ${score}, ${date}`}>
-                            {badge}
-                            <span className="lg-form-tip" aria-hidden="true">
-                              <time dateTime={date}>{dayMonthYear(date)}</time>
-                              <strong>{score}</strong>
-                            </span>
-                          </a>
-                        );
-                      })}
-                    </span>
+                    <RecentForm row={r} />
                   </td>
                   {current && (
                     <td className="lg-next">
