@@ -7,6 +7,7 @@ import { euros } from "../../helpers/api.js";
 import { matchUrl, onLink } from "../../helpers/nav.js";
 import { dayMonth, dayMonthYear, monthYear } from "../../helpers/time.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
+import PlayerPhoto from "../../shared-components/PlayerPhoto.jsx";
 
 // building blocks for the player page; p is the /player response, s the /player/season response
 
@@ -18,18 +19,18 @@ const GROUPS = {
 const initials = name => name.split(" ").filter(Boolean).map(w => w[0]).slice(0, 2).join("");
 const dash = <span className="pl-none" title="Not recorded">—</span>;
 
-// photo slot: public/players/<id>.webp once the owner adds pictures; until then the shirt number
-// (or initials) on the club's colours.
+// the player's photo, or his shirt number (or initials) on the club's colours when there's none
 function Photo({ p }) {
-  const [missing, setMissing] = useState(false);
   const [, bg, fg] = allClubs[p.club] ?? [null, "#262a30", "#f2f3f5"];
+  const none = (
+    <span className="pl-frame" style={{ background: bg, color: fg }}>
+      <span className="pl-shirt" aria-hidden="true">{p.shirt ?? initials(p.short_name)}</span>
+    </span>
+  );
   return (
     <div className="pl-photo">
-      <div className="pl-frame" style={missing ? { background: bg, color: fg } : undefined}>
-        {missing
-          ? <span className="pl-shirt" aria-hidden="true">{p.shirt ?? initials(p.short_name)}</span>
-          : <img src={`/players/${p.id}.webp`} alt="" width="112" height="112" onError={() => setMissing(true)} />}
-      </div>
+      {/* keyed so a different player starts again from his first photo */}
+      <PlayerPhoto key={p.id} photos={p.photos} size={112} fallback={none} priority />
     </div>
   );
 }
@@ -93,6 +94,8 @@ export function Header({ p }) {
     ["Country", p.nationality ? <span className="pl-country"><Flag country={p.nationality} />{p.nationality}</span> : null],
     ["Shirt", p.shirt],
     ["Market value", latest ? <>{euros(latest.value_eur)}<small> {monthYear(latest.date)}</small></> : null],
+    // end date from the newest Sportmonks squad snapshot; a dash when the club hasn't listed one
+    ["Contract until", p.contract?.end ? <span title={`${p.contract.team}, checked ${dayMonthYear(p.contract.checked_on)}`}>{monthYear(p.contract.end)}</span> : null],
   ];
   return (
     <header className="pl-head">

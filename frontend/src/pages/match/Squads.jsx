@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { RotateCw } from "lucide-react";
-import { euros, getJson } from "../../helpers/api.js";
+import { estimate, euros, getJson } from "../../helpers/api.js";
 import { onLink, playerUrl } from "../../helpers/nav.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
 
@@ -10,7 +10,8 @@ const monthYear = d => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 const xg = v => (v == null ? "—" : v.toFixed(1));
 
 // one club's players this season, grouped by position, most minutes first
-export function SquadTable({ squad }) {
+// showForecast adds the predicted next Transfermarkt value (Value_players.py)
+export function SquadTable({ squad, showForecast = false }) {
   const newest = squad.players.reduce((d, p) => (p.value_date && p.value_date > d ? p.value_date : d), "");
   return (
     <>
@@ -30,6 +31,7 @@ export function SquadTable({ squad }) {
                 <th scope="col" className="sq-wide" title="Expected goals">xG</th>
                 <th scope="col" className="sq-wide" title="Fantasy Premier League points">FPL</th>
                 <th scope="col" title="Transfermarkt market value">Value</th>
+                {showForecast && <th scope="col" className="sq-wide" title="Forecast of his next Transfermarkt value">Next</th>}
               </tr>
             </thead>
             <tbody>
@@ -47,6 +49,7 @@ export function SquadTable({ squad }) {
                   <td className="sq-wide">{xg(p.xg)}</td>
                   <td className="sq-wide">{p.fpl_points ?? "—"}</td>
                   <td className="sq-val">{p.value_eur != null ? euros(p.value_eur) : <span title="No Transfermarkt value on record">—</span>}</td>
+                  {showForecast && <td className="sq-wide sq-val">{p.forecast_eur != null ? estimate(p.forecast_eur) : <span title="No forecast: too few minutes or no recent price">—</span>}</td>}
                 </tr>
               ))}
             </tbody>

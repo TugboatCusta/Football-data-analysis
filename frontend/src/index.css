@@ -14,6 +14,8 @@
   --ground:#0b0c0e; --panel:#16181c; --panel-2:#1d2025; --line:#262a30;
   --text:#f2f3f5; --muted:#a3a9b3; --faint:#858c96;
   --accent:#36d27a; --accent-ink:#04140b;
+  /* stat tables and pill controls (Matches hub, Players directory) */
+  --table:#14161a; --row-hover:#1b1e23; --control:#1e2126; --control-hover:#272c32; --selected:#192922;
   --radius:16px; --ease-out:cubic-bezier(.23,1,.32,1); --ease-in-out:cubic-bezier(.77,0,.175,1);
   --cond:"Barlow Condensed","Arial Narrow",sans-serif;
   --gutter:clamp(16px,4vw,56px);
@@ -62,10 +64,9 @@ ol{list-style:none}
 .bar.solid .mini-search{opacity:1;pointer-events:auto}
 .mini-search kbd{margin-left:auto;font:inherit;font-size:12px;color:var(--muted)}
 .nav{margin-left:auto;display:flex;gap:6px}
-.nav a{font-weight:600;font-size:16px;padding:8px 12px;border-radius:10px;color:#fff;transition:background .2s}
+.nav a{font-weight:600;font-size:16px;padding:8px 12px;white-space:nowrap;border-radius:10px;color:#fff;transition:background .2s}
 .nav a[href]:hover{background:rgba(255,255,255,.12)}
 .nav a[aria-current=page]{color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
-.nav a[aria-disabled=true]{cursor:default;color:var(--muted);font-weight:500}
 .menu{display:none}
 
 /* home banner: headline, countdown and search */
@@ -259,18 +260,62 @@ a.fx:hover{background:rgba(255,255,255,.03)}
 .val{display:flex;align-items:center;gap:12px;padding:10px 20px;border-top:1px solid var(--line);transition:background .15s}
 .val{position:relative}
 .val:hover{background:rgba(255,255,255,.03)}
-.val-player::after{content:"";position:absolute;inset:0}
-.val-crest,.val-club{position:relative;z-index:1}
-.val a:is(:hover,:focus-visible),.val:has(.val-crest:hover) .val-club{color:var(--accent)}
 .val .rank{width:16px;color:var(--faint);font-size:13px}
-.val .who{min-width:0}
+.val .who{min-width:0;flex:1}
+.val .eur{flex:none}
 .val .who b{display:block;font-weight:600}
 .val-club{font-size:13px;color:var(--muted)}
-.val .eur{margin-left:auto;font-family:var(--cond);font-weight:600;font-size:20px}
-
-/* news (empty until a source is connected) */
-.empty{margin:0 20px 20px;padding:22px 18px;border:1px dashed #343941;border-radius:12px;text-align:center;color:var(--muted);font-size:14px}
-.empty svg{margin:0 auto 10px;color:var(--faint)}
+.val .eur{margin-left:auto;display:grid;justify-items:end;font-family:var(--cond);font-weight:600;font-size:20px;line-height:1.15;font-variant-numeric:tabular-nums;text-align:right}
+.val .eur small{font:500 12px/1.4 "Barlow",system-ui,sans-serif;color:var(--muted);white-space:nowrap}
+.val .eur small.up{color:var(--accent)}
+.val-sub{padding:16px 20px 12px;border-top:1px solid var(--line)}
+.val-sub h3{font-size:15px;font-weight:600}
+.val-sub p{font-size:13px;color:var(--muted);margin-top:2px}
+.val-sub+.vals .val:first-child{border-top-color:transparent}
+.val-none{padding:0 20px 18px;font-size:14px;color:var(--muted)}
+.val-filter{margin:0 20px 14px}
+/* the Overvalued pill takes the red of its tag, so the switch and the list below agree */
+.val-filter .val-on-overvalued{background:rgba(255,107,112,.14);box-shadow:inset 0 0 0 1px rgba(255,107,112,.45)}
+/* the new list arrives as the pill lands; keyed on the filter, so it plays on each switch, rows a step apart */
+.vals-swap li{animation:val-swap .22s var(--ease-out) backwards}
+.vals-swap li:nth-child(2){animation-delay:25ms}
+.vals-swap li:nth-child(3){animation-delay:45ms}
+.vals-swap li:nth-child(4){animation-delay:60ms}
+.vals-swap li:nth-child(5){animation-delay:70ms}
+@keyframes val-swap{from{opacity:0;transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){.vals-swap li{animation:appear .15s ease backwards;animation-delay:0s}}
+/* the panel's info button; its popover opens leftwards from the right edge */
+.val-info{position:relative}
+.val-info>button{display:grid;place-items:center;width:32px;height:32px;margin:-6px -8px -6px 0;border-radius:8px;color:var(--faint);transition:background .2s,color .2s}
+.val-info>button:hover,.val-info.open>button{background:rgba(255,255,255,.07);color:var(--text)}
+.val-info>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.val-info .genie-pop{left:auto;right:-8px;translate:none;transform-origin:calc(100% - 16px) 0}
+/* a row opens the player's value popup */
+.val-btn{width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-top:1px solid var(--line);cursor:pointer}
+.val-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media (hover:hover) and (pointer:fine){.val-btn:hover .who b{color:var(--accent)}}
+.val-btn .val-club{display:block}
+.val .eur:has(.val-tag){gap:4px}
+.val-tag{font:600 12px/1 "Barlow",system-ui,sans-serif;padding:4px 8px;border-radius:999px;background:var(--panel-2);color:var(--muted)}
+.val-tag.up{background:var(--selected);color:var(--accent)}
+/* overvalued: a lighter tint of the loss red, readable as small text (about 5.9:1) */
+.val-tag.down{background:#2a1a1c;color:#ff6b70}
+.val-pair{font-size:15px;color:var(--muted);white-space:nowrap}
+.val-pair b{font-size:20px;color:var(--text)}
+/* the value popup (native dialog) */
+.vdlg{padding:0;border:0;background:transparent;color:inherit;width:min(460px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;margin:auto;overscroll-behavior:contain}
+.vdlg::backdrop{background:rgba(0,0,0,.62)}
+.vdlg[open]{animation:vdlg-in .2s var(--ease-out)}
+.vdlg[open]::backdrop{animation:vdlg-fade .2s ease}
+@keyframes vdlg-in{from{opacity:0;transform:scale(.96)}}
+@keyframes vdlg-fade{from{opacity:0}}
+.vdlg-actions{display:flex;gap:10px;justify-content:flex-end;padding:4px 24px 20px}
+.vdlg-profile,.vdlg-close{display:inline-flex;align-items:center;height:40px;padding:0 18px;border-radius:999px;font:600 14px "Barlow",system-ui,sans-serif;cursor:pointer;transition:background .15s,transform .16s var(--ease-out)}
+.vdlg-profile{background:var(--accent);color:var(--accent-ink)}
+.vdlg-close{background:var(--panel-2);color:var(--text);border:1px solid var(--line)}
+.vdlg-profile:active,.vdlg-close:active{transform:scale(.97)}
+.vdlg-profile:focus-visible,.vdlg-close:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.vdlg[open]{animation:vdlg-fade .15s ease}}
 
 footer{padding:28px var(--gutter) 40px;color:var(--faint);font-size:13px;border-top:1px solid var(--line);background:rgba(11,12,14,.85);backdrop-filter:blur(10px)}
 
@@ -473,8 +518,10 @@ footer .updated{display:block;margin-top:6px}
 .pl-head{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:20px 24px;padding:28px 28px 22px;background:linear-gradient(180deg,rgba(54,210,122,.07),transparent 75%)}
 /* photo slot: a picture once one is added, else the shirt number on the club's colours */
 .pl-photo{position:relative;width:112px;height:112px}
-.pl-frame{width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--panel-2);box-shadow:0 0 0 1px rgba(255,255,255,.1),0 8px 24px rgba(0,0,0,.35)}
-.pl-frame img{width:100%;height:100%;object-fit:cover}
+.pl-frame,.pl-photo>.player-photo{width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--panel-2);box-shadow:0 0 0 1px rgba(255,255,255,.1),0 8px 24px rgba(0,0,0,.35)}
+/* Premier League photos are upper-body shots: anchor to the top so the face sits in the circle */
+.player-photo{object-fit:cover}
+.player-photo[data-kind="pl"]{object-position:50% 0}
 .pl-shirt{font-family:var(--cond);font-weight:700;font-size:52px;line-height:1;letter-spacing:-.01em}
 .pl-id{display:grid;gap:8px;min-width:0}
 .pl-name{font-family:var(--cond);font-weight:700;font-size:clamp(32px,4vw,44px);line-height:1;letter-spacing:-.005em;text-wrap:balance}
@@ -576,6 +623,7 @@ footer .updated{display:block;margin-top:6px}
 
 /* market value chart */
 .vc{position:relative}
+.vc-range{margin-bottom:10px}
 .vc-plot{position:relative}
 .vc svg{display:block;overflow:visible;border-radius:6px}
 .vc svg:focus-visible{outline-offset:6px}
@@ -589,6 +637,15 @@ footer .updated{display:block;margin-top:6px}
 .vc-dot{fill:var(--accent);stroke:var(--panel);stroke-width:2}
 .vc-tip{position:absolute;z-index:2;display:grid;gap:1px;padding:7px 10px;border-radius:10px;background:var(--panel-2);border:1px solid rgba(255,255,255,.1);box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:12px;color:var(--muted);text-align:center;white-space:nowrap;pointer-events:none;transform:translate(-50%,calc(-100% - 12px))}
 .vc-tip b{font-family:var(--cond);font-size:18px;color:var(--text);line-height:1.1}
+.vc-model{fill:none;stroke:rgba(255,255,255,.78);stroke-width:1.75;stroke-dasharray:5 4;stroke-linejoin:round}
+.vc-mpt{fill:var(--panel);stroke:rgba(255,255,255,.78);stroke-width:1.5}
+.vc-mdot{fill:var(--text);stroke:var(--panel);stroke-width:2}
+.vc-tip-row{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.vc-tip-row b{font-size:16px;margin-left:8px}
+.vc-k-tm,.vc-k-model{display:inline-block;width:14px;height:0;border-top:2px solid var(--accent)}
+.vc-k-model{border-top:2px dashed rgba(255,255,255,.78)}
+.vc-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:12px;color:var(--muted)}
+.vc-legend span{display:inline-flex;align-items:center;gap:6px}
 
 /* match log and career tables */
 .pl-log{width:100%;border-collapse:collapse;font-size:14px}

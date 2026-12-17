@@ -11,7 +11,6 @@ import TablePanel from "./TablePanel.jsx";
 import FixturesPanel from "./FixturesPanel.jsx";
 import LeaguesPanel from "./LeaguesPanel.jsx";
 import TransferValuesPanel from "./TransferValuesPanel.jsx";
-import NewsPanel from "./NewsPanel.jsx";
 import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 
 
@@ -21,13 +20,13 @@ export default function HomePage({ searchRef, hidden = false }) {
   const [state, setState] = useState({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
-  // load fixtures, table and transfer values from the API; runs again on Try again
+  // load fixtures, table and transfer values (with forecasts) from the API; runs again on Try again
   useEffect(() => {
     const abort = new AbortController();
     Promise.all([
       getJson("/fixtures", abort.signal),
       getJson("/table", abort.signal),
-      getJson("/players/top-values?limit=5", abort.signal).catch(() => null),
+      getJson("/values?top=5&limit=3", abort.signal).catch(() => null),
     ])
       .then(([fixtures, table, values]) => {
         if (abort.signal.aborted) return;
@@ -98,10 +97,9 @@ export default function HomePage({ searchRef, hidden = false }) {
             : <PlaceholderPanel title="Upcoming fixtures" rows={8} status={state.status} />}
         </div>
         <div className="col right">
-          {ready && values?.players?.length > 0
+          {ready && (values?.undervalued?.length || values?.overvalued?.length || values?.top?.length)
             ? <ErrorBoundary panel label="transfer values"><TransferValuesPanel values={values} /></ErrorBoundary>
             : <PlaceholderPanel title="Transfer value" rows={5} status={ready ? "error" : state.status} />}
-          <NewsPanel />
         </div>
       </main>
       <Footer>

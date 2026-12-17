@@ -13,6 +13,8 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
+from Load_tm_values import merge_scraped
+
 PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 
 # public copy of the Kaggle dataset, same files, no Kaggle login needed
@@ -77,6 +79,9 @@ def load():
 
     for df, col in [(apps, "date"), (vals, "date"), (transfers, "transfer_date")]:
         df[col] = pd.to_datetime(df[col], errors="coerce").dt.date
+
+    # values fetched later through ScrapingBee (Load_tm_values.py) fill in after the Kaggle copy stops
+    vals = merge_scraped(vals)
 
     return {
         "raw_tm_players": players,

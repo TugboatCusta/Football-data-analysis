@@ -8,3 +8,7 @@ export async function getJson(path, signal) {
 // 200000000 -> "€200m", 75500000 -> "€75.5m"
 const eur = new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR", notation: "compact", maximumFractionDigits: 1 });
 export const euros = value => eur.format(value).toLowerCase();
+
+// model estimates are typically ~8% off, so show them no finer than that: €205m, not €205.4m
+export const roundEstimate = value => (value >= 1e7 ? Math.round(value / 1e6) * 1e6 : Math.round(value / 1e5) * 1e5);
+export const estimate = value => euros(roundEstimate(value));

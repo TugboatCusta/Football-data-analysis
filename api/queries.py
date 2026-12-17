@@ -1,5 +1,7 @@
 # Database queries for the API. Each function takes an open connection and returns plain Python data;
 # main.py decides which URL calls which function.
+import json
+import math
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
@@ -226,19 +228,30 @@ def get_predictions(conn, gameweek=None, team=None):
 # Sportmonks records for a completed Premier League fixture.
 def match_report(conn, match_id):
     players = conn.execute(text("""
-        SELECT sportmonks_fixture_id, sportmonks_player_id, player_id::integer AS player_id,
-               team, home_away AS side, player_name AS name, starter, formation_field AS slot,
+        SELECT sportmonks_fixture_id, sportmonks_player_id, pm.player_id::integer AS player_id,
+               team, home_away AS side, pm.player_name AS name, starter, formation_field AS slot,
                captain, rating, man_of_the_match AS award,
                minutes_played AS minutes, goals, assists, yellow_cards, red_cards, second_yellows,
                shots_total, shots_on_target, chances_created, big_chances_missed,
                passes, accurate_passes, key_passes, accurate_crosses, successful_dribbles,
                tackles, interceptions, clearances, ball_recoveries, duels_won, aerials_won,
-               saves, saves_inside_box, penalties_saved
-        FROM sportmonks_player_matches WHERE match_id = :id AND league = 'Premier League'
-        ORDER BY starter DESC, formation_field, player_name
+               saves, saves_inside_box, penalties_saved,
+               pl.fpl_code, sp.image_path,
+               -- this season's kit only suits this season's matches; older games lead with Sportmonks' face crop
+               (pm.season = (SELECT MAX(season) FROM player_season_stats) AND EXISTS (
+                   SELECT 1 FROM player_season_stats s WHERE s.player_id = pm.player_id AND s.season = pm.season
+               )) AS current
+        FROM sportmonks_player_matches pm
+        LEFT JOIN players pl ON pl.player_id = pm.player_id
+        LEFT JOIN sportmonks_players sp USING (sportmonks_player_id)
+        WHERE match_id = :id AND league = 'Premier League'
+        ORDER BY starter DESC, formation_field, pm.player_name
     """), {"id": match_id}).mappings().all()
     if not players:
         return {"players": [], "events": []}
+    photo_cols = ("fpl_code", "image_path", "current")
+    players = [{**{k: v for k, v in p.items() if k not in photo_cols},
+                "photos": _photos(p["fpl_code"], p["image_path"], p["current"])} for p in players]
     sides = {p["team"]: p["side"] for p in players}
     events = conn.execute(text("""
         SELECT team, event AS kind, minute, extra_minute AS extra, player_id::integer AS player_id,
@@ -248,7 +261,7 @@ def match_report(conn, match_id):
         ORDER BY minute, COALESCE(extra_minute, 0), sort_order
     """), {"fixture": players[0]["sportmonks_fixture_id"]}).mappings()
     ids = {p["sportmonks_player_id"]: p["player_id"] for p in players}
-    return {"players": [dict(p) for p in players], "events": [
+    return {"players": players, "events": [
         {**e, "side": sides.get(e["team"]), "related_id": ids.get(e["related_sportmonks_player_id"])}
         for e in events
     ]}
@@ -511,13 +524,14 @@ def get_squad(conn, team):
                DATE_PART('year', AGE(CURRENT_DATE, p.birth_date))::int AS age,
                s.starts, s.minutes, s.goals, s.assists, s.expected_goals, s.expected_assists,
                s.clean_sheets, s.saves, s.fpl_points, s.fpl_price_end,
-               v.market_value_eur, v.value_date
+               v.market_value_eur, v.value_date, fc.forecast_eur
         FROM player_season_stats s
         JOIN players p USING (player_id)
         LEFT JOIN LATERAL (
             SELECT market_value_eur, value_date FROM player_values pv
             WHERE pv.player_id = s.player_id ORDER BY value_date DESC LIMIT 1
         ) v ON true
+        """ + _forecast_join(conn) + """
         WHERE s.season = :season AND s.team_name = :club
         ORDER BY CASE p.fpl_position WHEN 'GKP' THEN 1 WHEN 'DEF' THEN 2 WHEN 'MID' THEN 3 ELSE 4 END,
                  s.minutes DESC NULLS LAST, p.player_name
@@ -546,6 +560,8 @@ def get_squad(conn, team):
             "fpl_price": num(r["fpl_price_end"]),
             "value_eur": int(r["market_value_eur"]) if r["market_value_eur"] is not None else None,
             "value_date": r["value_date"].isoformat() if r["value_date"] else None,
+            # predicted next Transfermarkt value (src/players/Value_players.py); null without a recent price
+            "forecast_eur": _int(r["forecast_eur"]),
         } for r in rows],
     }
 
@@ -569,7 +585,7 @@ def get_player_index(conn):
 def get_player_directory(conn):
     season = conn.execute(text("SELECT MAX(season) FROM player_season_stats")).scalar()
     rows = conn.execute(text("""
-        SELECT s.player_id, p.player_name, p.known_as, p.fpl_position, p.nationality,
+        SELECT s.player_id, p.player_name, p.known_as, p.fpl_position, p.nationality, p.fpl_code, img.image_path,
                DATE_PART('year', AGE(CURRENT_DATE, p.birth_date))::int AS age,
                t.matches_name AS club, s.starts, s.minutes, s.goals, s.assists,
                s.expected_goals, s.expected_assists, s.clean_sheets, s.fpl_points, s.fpl_price_end,
@@ -583,6 +599,7 @@ def get_player_directory(conn):
         JOIN players p USING (player_id)
         LEFT JOIN teams t ON t.team_name = s.team_name
         LEFT JOIN player_seasons ps ON ps.player_id = s.player_id AND ps.season = s.season AND ps.is_season_view
+        """ + SM_PHOTO + """
         LEFT JOIN LATERAL (
             SELECT market_value_eur, value_date FROM player_values pv
             WHERE pv.player_id = s.player_id ORDER BY value_date DESC LIMIT 1
@@ -596,6 +613,7 @@ def get_player_directory(conn):
             "id": r["player_id"],
             "name": r["player_name"],
             "short_name": r["known_as"] or r["player_name"],
+            "photos": _photos(r["fpl_code"], r["image_path"], True),
             "club": r["club"],
             # "Chelsea -> Man City" marks a mid-season move; totals cover both clubs
             "moved_from": r["club_path"].split(" -> ")[0] if r["club_path"] and " -> " in r["club_path"] else None,
@@ -645,6 +663,24 @@ def _count(v):
     return int(v) if v is not None else None
 
 
+# Player photos, best first; the page tries each and falls back to initials.
+# The Premier League's own headshots (keyed by the FPL code) are refreshed every season and on transfers,
+# so they lead for players in this season's squads; Sportmonks' older crops lead for players who left.
+PL_PHOTO = "https://resources.premierleague.com/premierleague25/photos/players/110x140/{}.png"
+
+
+def _photos(fpl_code, sm_image, current):
+    pl = PL_PHOTO.format(int(fpl_code)) if fpl_code is not None else None
+    order = [pl, sm_image] if current else [sm_image, pl]
+    return [u for u in order if u]
+
+
+# one Sportmonks photo per player (a few players have two Sportmonks ids)
+SM_PHOTO = """LEFT JOIN LATERAL (
+            SELECT MAX(image_path) AS image_path FROM sportmonks_players sp WHERE sp.player_id = p.player_id
+        ) img ON true"""
+
+
 # Sportmonks kick-offs are stored as text in UTC ("2025-08-17 15:30:00")
 def _sm_iso(v):
     return v.replace(" ", "T") + "Z" if isinstance(v, str) else utc_iso(v)
@@ -661,9 +697,14 @@ def _num(v, digits=None):
 # and his Transfermarkt value history
 def get_player(conn, player_id):
     p = conn.execute(text("""
-        SELECT player_id, player_name, known_as, nationality, height_in_cm, preferred_foot, tm_sub_position,
-               fpl_position, birth_date, DATE_PART('year', AGE(CURRENT_DATE, birth_date))::int AS age
-        FROM players WHERE player_id = :id
+        SELECT p.player_id, p.player_name, p.known_as, p.nationality, p.height_in_cm, p.preferred_foot,
+               p.tm_sub_position, p.fpl_position, p.fpl_code, p.birth_date, img.image_path,
+               DATE_PART('year', AGE(CURRENT_DATE, p.birth_date))::int AS age,
+               EXISTS (SELECT 1 FROM player_season_stats s WHERE s.player_id = p.player_id
+                       AND s.season = (SELECT MAX(season) FROM player_season_stats)) AS current
+        FROM players p
+        """ + SM_PHOTO + """
+        WHERE p.player_id = :id
     """), {"id": player_id}).mappings().first()
     if p is None:
         raise LookupError(f"No player with id {player_id}.")
@@ -705,6 +746,7 @@ def get_player(conn, player_id):
         "id": p["player_id"],
         "name": p["player_name"],
         "short_name": p["known_as"] or p["player_name"],
+        "photos": _photos(p["fpl_code"], p["image_path"], p["current"]),
         "club": now or (view[0]["main_club"] if view else None),
         "position": p["tm_sub_position"],
         "position_group": view[0]["position_group"] if view else None,
@@ -730,7 +772,157 @@ def get_player(conn, player_id):
             "end": str(i["end_date"])[:10] if i["end_date"] else None,
             "games_missed": _count(i["games_missed"]),
         } for i in injuries],
+        "contract": _contract(conn, player_id),
+        "valuation": get_player_valuation(conn, player_id),
+        "model_values": get_model_values(conn, player_id),
     }
+
+
+# ---- player values (src/players/Value_players.py) ----
+# Each run appends; pages read the newest. "current" rows are this season's forecasts, "backtest" rows are held-out
+# checks of earlier seasons.
+
+def _value_run(conn):
+    if conn.execute(text("SELECT to_regclass('player_value_predictions')")).scalar() is None:
+        return None
+    return conn.execute(text("SELECT MAX(run_at) FROM player_value_predictions")).scalar()
+
+
+def _forecast_join(conn):
+    run = _value_run(conn)
+    if run is None:
+        return "LEFT JOIN (SELECT NULL::int AS player_id, NULL::bigint AS forecast_eur) fc ON false"
+    return f"""LEFT JOIN player_value_predictions fc
+        ON fc.player_id = s.player_id AND fc.kind = 'current' AND fc.run_at = '{run.isoformat()}'"""
+
+
+def _int(v):
+    return int(v) if v is not None else None
+
+
+def _date(v):
+    return v.isoformat() if v is not None else None
+
+
+def _value(r):
+    return {
+        "as_of": _date(r["as_of"]), "minutes": _int(r["minutes"]), "age": _num(r["age"], 1),
+        "price_eur": _int(r["price_eur"]), "price_date": _date(r["price_date"]),
+        "forecast_eur": _int(r["forecast_eur"]), "forecast_low_eur": _int(r["forecast_low_eur"]),
+        "forecast_high_eur": _int(r["forecast_high_eur"]),
+        "performance_eur": _int(r["performance_eur"]), "performance_low_eur": _int(r["performance_low_eur"]),
+        "performance_high_eur": _int(r["performance_high_eur"]),
+        "late_career": bool(r["late_career"]), "rising_star": bool(r["rising_star"]),
+        # "above" / "below" his price, only written when the run's label gate passed (older runs: absent)
+        "performance_label": r.get("performance_label"),
+    }
+
+
+# how far off the forecast was on seasons it never saw, for the "how accurate" note
+def _value_accuracy(conn, run):
+    rows = conn.execute(text("""
+        SELECT season, method, rows, avg_miss_m, median_pct_miss, range_holds_pct FROM player_value_model_runs
+        WHERE run_at = :run AND method IN ('C', 'B_corrected') ORDER BY season
+    """), {"run": run}).mappings().all()
+    return [{"season": r["season"], "model": "forecast" if r["method"] == "C" else "performance", "rows": r["rows"],
+             "avg_miss_eur": _int(round(r["avg_miss_m"] * 1e6)), "median_pct_miss": _num(r["median_pct_miss"], 1),
+             "range_holds_pct": _num(r["range_holds_pct"], 1)} for r in rows]
+
+
+def get_player_valuation(conn, player_id):
+    run = _value_run(conn)
+    if run is None:
+        return None
+    r = conn.execute(text("""
+        SELECT * FROM player_value_predictions WHERE run_at = :run AND kind = 'current' AND player_id = :id
+    """), {"run": run, "id": player_id}).mappings().first()
+    if r is None:
+        return None
+    # how the Genie got its numbers (src/players/Value_players.py breakdowns); runs before 18 Dec 2026 have none
+    breakdown = json.loads(r["breakdown"]) if r.get("breakdown") else None
+    return {"run_at": utc_iso(run), **_value(r), "accuracy": _value_accuracy(conn, run), "breakdown": breakdown}
+
+
+# the model's performance value over time for the profile chart: held-out backtest values (each made only from data
+# before its date) plus today's, from the latest run; empty when there is no run
+def get_model_values(conn, player_id):
+    run = _value_run(conn)
+    if run is None:
+        return []
+    rows = conn.execute(text("""
+        SELECT as_of, performance_eur, performance_low_eur, performance_high_eur FROM player_value_predictions
+        WHERE run_at = :run AND player_id = :id AND performance_eur IS NOT NULL
+        ORDER BY as_of
+    """), {"run": run, "id": player_id}).mappings().all()
+    return [{"date": _date(r["as_of"]), "value_eur": _int(r["performance_eur"]),
+             "low_eur": _int(r["performance_low_eur"]), "high_eur": _int(r["performance_high_eur"])} for r in rows]
+
+
+# runs before 18 Dec 2026 have no performance_label column
+def _has_labels(conn):
+    return conn.execute(text("""SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'player_value_predictions' AND column_name = 'performance_label'""")).first() is not None
+
+
+# the home panel: labelled players, rising stars (23 or under, 900+ minutes, even the low end of the forecast above
+# his price) and the top prices
+def get_value_board(conn, limit=10, top_limit=5):
+    run = _value_run(conn)
+    if run is None:
+        return None
+    rows = conn.execute(text("""
+        SELECT v.*, p.player_name, p.known_as, p.fpl_code, img.image_path
+        FROM player_value_predictions v JOIN players p USING (player_id)
+        """ + SM_PHOTO + """
+        WHERE v.run_at = :run AND v.kind = 'current' AND v.rising_star
+        ORDER BY v.forecast_eur::float / v.price_eur DESC
+        LIMIT :limit
+    """), {"run": run, "limit": limit}).mappings().all()
+    # the highest current prices, with each player's forecast for the next update (NULL when he has none)
+    top = conn.execute(text("""
+        SELECT v.*, p.player_name, p.known_as, p.fpl_code, NULL AS image_path
+        FROM player_value_predictions v JOIN players p USING (player_id)
+        WHERE v.run_at = :run AND v.kind = 'current' AND v.price_eur IS NOT NULL
+        ORDER BY v.price_eur DESC, v.forecast_eur DESC NULLS LAST
+        LIMIT :top
+    """), {"run": run, "top": top_limit}).mappings().all()
+    # Undervalued / Overvalued: performance value clearly above / below his price, the biggest gaps (as a ratio) first
+    labelled = {label: conn.execute(text(f"""
+        SELECT v.*, p.player_name, p.known_as, p.fpl_code, NULL AS image_path
+        FROM player_value_predictions v JOIN players p USING (player_id)
+        WHERE v.run_at = :run AND v.kind = 'current' AND v.performance_label = :label
+        ORDER BY v.performance_eur::float / v.price_eur {order}
+        LIMIT :top
+    """), {"run": run, "label": label, "top": top_limit}).mappings().all()
+        for label, order in (("above", "DESC"), ("below", "ASC"))} if _has_labels(conn) else {"above": [], "below": []}
+    as_of = conn.execute(text("SELECT MAX(as_of) FROM player_value_predictions WHERE run_at = :run AND kind = 'current'"),
+                         {"run": run}).scalar()
+    row = lambda r: {"id": r["player_id"], "name": r["player_name"], "short_name": r["known_as"] or r["player_name"],
+                     "club": r["club"], "photos": _photos(r["fpl_code"], r["image_path"], True), **_value(r)}
+    return {
+        "run_at": utc_iso(run), "as_of": _date(as_of),
+        "top": [row(r) for r in top],
+        "undervalued": [row(r) for r in labelled["above"]],
+        "overvalued": [row(r) for r in labelled["below"]],
+        "rising_stars": [row(r) for r in rows],
+        "accuracy": _value_accuracy(conn, run),
+    }
+
+
+# his contract from the newest Sportmonks squad snapshot (src/players/Load_contracts.py); None if not listed
+def _contract(conn, player_id):
+    if conn.execute(text("SELECT to_regclass('sportmonks_contracts')")).scalar() is None:
+        return None
+    c = conn.execute(text("""
+        SELECT fetched_on, team, contract_start, contract_end, jersey_number FROM sportmonks_contracts
+        WHERE player_id = :id AND fetched_on = (SELECT MAX(fetched_on) FROM sportmonks_contracts)
+        ORDER BY contract_end DESC NULLS LAST LIMIT 1
+    """), {"id": player_id}).mappings().first()
+    if c is None:
+        return None
+    return {"team": c["team"], "start": c["contract_start"].isoformat() if c["contract_start"] else None,
+            "end": c["contract_end"].isoformat() if c["contract_end"] else None,
+            "checked_on": c["fetched_on"].isoformat()}
 
 
 # a percentage's makings, so the Totals view can say "412 of 480"
@@ -1028,3 +1220,116 @@ def get_team_leaders(conn, season, stat=None):
     if stat and not cards:
         raise LookupError(stat)
     return {"season": season, "sections": SECTIONS, "cards": cards[0] if stat else cards}
+
+
+# Track record: how the match predictor and the value model did on games and prices they hadn't seen.
+# Settings for the match model were picked using 2024-25, so only seasons from 2025-26 are fully untouched.
+MATCH_UNSEEN_FROM = "2025-26"
+LABELS = ["H", "D", "A"]
+
+
+def _match_scores(conn):
+    if conn.execute(text("SELECT to_regclass('match_prediction_scores')")).scalar() is None:
+        return None
+    rows = conn.execute(text("""
+        SELECT kind, season, match_date, home_team, away_team, result, run_at,
+               prob_home, prob_draw, prob_away, book_home, book_draw, book_away, base_home, base_draw, base_away
+        FROM match_prediction_scores ORDER BY match_date
+    """)).mappings().all()
+    if not rows:
+        return None
+
+    def triple(r, p):
+        return [r[f"{p}_home"], r[f"{p}_draw"], r[f"{p}_away"]]
+
+    def score(rs, p):
+        rs = [r for r in rs if r[f"{p}_home"] is not None]
+        if not rs:
+            return None
+        right = sum(LABELS[max(range(3), key=lambda i: triple(r, p)[i])] == r["result"] for r in rs)
+        ll = -sum(math.log(max(triple(r, p)[LABELS.index(r["result"])], 1e-15)) for r in rs) / len(rs)
+        return {"right_pct": round(100 * right / len(rs), 1), "log_loss": round(ll, 3)}
+
+    groups = {}
+    for r in rows:
+        groups.setdefault((r["kind"], r["season"]), []).append(r)
+    seasons = [{"kind": kind, "season": season, "matches": len(rs), "unseen": kind == "live" or season >= MATCH_UNSEEN_FROM,
+                "genie": score(rs, "prob"), "bookmaker": score(rs, "book"),
+                "base_rates": score(rs, "base")["log_loss"],
+                "always_home_pct": round(100 * sum(r["result"] == "H" for r in rs) / len(rs), 1)}
+               for (kind, season), rs in sorted(groups.items(), key=lambda g: (g[0][0] != "live", g[0][1]), reverse=True)]
+
+    # calibration on the untouched backtest seasons: each of the three chances, binned by 10 points
+    bins = {}
+    for r in rows:
+        if r["kind"] != "backtest" or r["season"] < MATCH_UNSEEN_FROM:
+            continue
+        for i, p in enumerate(triple(r, "prob")):
+            b = bins.setdefault(min(int(p * 10), 9), [0, 0.0, 0])
+            b[0] += 1
+            b[1] += p
+            b[2] += LABELS[i] == r["result"]
+    calibration = [{"from_pct": k * 10, "to_pct": k * 10 + 10, "n": n, "said_pct": round(100 * s / n, 1),
+                    "happened_pct": round(100 * h / n, 1)} for k, (n, s, h) in sorted(bins.items()) if n >= 20]
+
+    live = [r for r in rows if r["kind"] == "live"][-10:][::-1]
+    latest = [{"date": _date(r["match_date"]), "home_team": r["home_team"], "away_team": r["away_team"], "result": r["result"],
+               "predicted_at": utc_iso(r["run_at"]), "chances": [round(100 * p) for p in triple(r, "prob")],
+               "pick": LABELS[max(range(3), key=lambda i: triple(r, "prob")[i])]} for r in live]
+    return {"seasons": seasons, "calibration": calibration, "latest": latest, "unseen_from": MATCH_UNSEEN_FROM}
+
+
+def _value_record(conn):
+    run = _value_run(conn)
+    if run is None:
+        return None
+    rows = conn.execute(text("""
+        SELECT season, method, rows, avg_miss_m, median_pct_miss, range_holds_pct, as_of, label_gate, labels_on
+        FROM player_value_model_runs WHERE run_at = :run AND method IN ('C', 'prior') ORDER BY season DESC
+    """), {"run": run}).mappings().all()
+    if not rows:
+        return None
+    current = max(r["season"] for r in rows)
+    by = {}
+    for r in rows:
+        by.setdefault(r["season"], {})[r["method"]] = r
+    seasons = [{"season": s, "complete": s < current, "checks": m["C"]["rows"],
+                "genie": {"avg_miss_eur": _int(round(m["C"]["avg_miss_m"] * 1e6)), "median_pct_miss": _num(m["C"]["median_pct_miss"], 1),
+                          "range_holds_pct": _num(m["C"]["range_holds_pct"], 1)},
+                "no_change": {"avg_miss_eur": _int(round(m["prior"]["avg_miss_m"] * 1e6)),
+                              "median_pct_miss": _num(m["prior"]["median_pct_miss"], 1)} if "prior" in m else None}
+               for s, m in by.items() if "C" in m]
+    gate = json.loads(rows[0]["label_gate"]) if rows[0]["label_gate"] else []
+    labels = [{"season": g["season"], "complete": g["season"] < current, "undervalued": g["above"], "overvalued": g["below"],
+               "under_rose_pct": g["above_rose_pct"], "all_rose_pct": g["all_rose_pct"],
+               "over_fell_pct": g["below_fell_pct"], "all_fell_pct": g["all_fell_pct"], "passes": g["passes"]}
+              for g in sorted(gate, key=lambda g: g["season"], reverse=True)]
+    return {"run_at": utc_iso(run), "as_of": _date(rows[0]["as_of"]), "seasons": seasons,
+            "labels": labels, "labels_on": bool(rows[0]["labels_on"])}
+
+
+# predicted table made before each season's first game, beside the actual (or current) one
+def _preseason_tables(conn):
+    if conn.execute(text("SELECT to_regclass('preseason_tables')")).scalar() is None:
+        return None
+    rows = conn.execute(text("""
+        SELECT season, complete, team, predicted_points, predicted_position, played, points, gd, position
+        FROM preseason_tables ORDER BY season DESC, predicted_position
+    """)).mappings().all()
+    seasons = {}
+    for r in rows:
+        seasons.setdefault(r["season"], {"season": r["season"], "complete": bool(r["complete"]), "teams": []})["teams"].append({
+            "team": r["team"], "predicted_points": _num(r["predicted_points"], 1), "predicted_position": _int(r["predicted_position"]),
+            "played": _int(r["played"]), "points": _int(r["points"]), "gd": _int(r["gd"]), "position": _int(r["position"])})
+    for s in seasons.values():
+        t = [x for x in s["teams"] if x["position"] is not None]
+        miss = [abs(x["predicted_position"] - x["position"]) for x in t]
+        top = lambda key: {x["team"] for x in sorted(t, key=lambda x: x[key])[:6]}
+        s["average_miss"] = round(sum(miss) / len(miss), 1) if miss else None
+        s["top_six_right"] = len(top("predicted_position") & top("position")) if t else None
+        s["within_two"] = sum(m <= 2 for m in miss)
+    return list(seasons.values())
+
+
+def get_track_record(conn):
+    return {"matches": _match_scores(conn), "values": _value_record(conn), "tables": _preseason_tables(conn)}

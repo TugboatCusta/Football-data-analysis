@@ -2,6 +2,7 @@
 # Run it by hand when you want new results (nothing runs on app startup).
 # With no new matches, only refresh transfers unless --force is set.
 # --dry-run downloads and compares without saving the CSV or running anything.
+# --players also refreshes the player tables, contracts and value forecasts afterwards (even with no new matches).
 
 import argparse
 import io
@@ -25,8 +26,29 @@ STEPS = [
     "src/matches/Load_fpl_fixtures.py",
     "src/players/Load_sportmonks.py",   # refetches only current-season pages; leagues the plan no longer covers are skipped
     "src/matches/Predict_matches.py",
+    "src/matches/Backtest_matches.py",  # grades finished matches for the Track record page
     "src/players/Load_transfers.py",
 ]
+
+# --players: player tables in their required order, then a contract snapshot and value forecasts
+PLAYER_STEPS = [
+    "src/players/Load_teams.py",
+    "src/players/Load_fpl_players.py",
+    "src/players/Load_tm_players.py",
+    "src/players/Match_players.py",
+    "src/players/Build_player_tables.py",
+    "src/players/Build_player_seasons.py",
+    "src/players/Load_contracts.py",
+    "src/players/Value_players.py",
+]
+
+
+def run_steps(steps):
+    for step in steps:
+        print(f"\n===== {step} =====", flush=True)
+        done = subprocess.run([sys.executable, str(PROJECT_DIR / step)], cwd=PROJECT_DIR)
+        if done.returncode != 0:
+            sys.exit(f"{step} failed, stopping. Later steps were not run.")
 
 
 # a season starts in August, so Jan-Jun belongs to the season that started last year
@@ -64,6 +86,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true", help="download and compare only")
     parser.add_argument("--force", action="store_true", help="rebuild the tables even if there are no new matches")
+    parser.add_argument("--players", action="store_true",
+                        help="also refresh player tables, contracts and value forecasts")
     args = parser.parse_args()
 
     code, path = current_season()
@@ -76,16 +100,15 @@ def main():
         print("No new matches. Refreshing transfers only.", flush=True)
         subprocess.run([sys.executable, str(PROJECT_DIR / "src/players/Load_transfers.py")],
                        cwd=PROJECT_DIR, check=True)
+        if args.players:
+            run_steps(PLAYER_STEPS)
+            print("\nAll done.")
         return
 
     path.write_bytes(content)
     print(f"Saved {path.name} ({added} new matches)")
 
-    for step in STEPS:
-        print(f"\n===== {step} =====", flush=True)
-        done = subprocess.run([sys.executable, str(PROJECT_DIR / step)], cwd=PROJECT_DIR)
-        if done.returncode != 0:
-            sys.exit(f"{step} failed, stopping. Later steps were not run.")
+    run_steps(STEPS + (PLAYER_STEPS if args.players else []))
     print("\nAll done.")
 
 

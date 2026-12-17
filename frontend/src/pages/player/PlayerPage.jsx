@@ -5,6 +5,8 @@ import { onBack } from "../../helpers/nav.js";
 import Footer from "../../shared-components/Footer.jsx";
 import { Career, Header, MatchLog, Percentiles, SeasonPicker, Summary } from "./PlayerParts.jsx";
 import ValueChart from "./ValueChart.jsx";
+import ValueCard from "./ValueCard.jsx";
+import ValueBreakdown from "./ValueBreakdown.jsx";
 import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 
 // loads one thing from the API; status is "loading", "error", "missing" or "ready".
@@ -85,6 +87,20 @@ export default function PlayerPage() {
   const stale = detail.status === "loading" && s != null;
 
   useEffect(() => { if (p) document.title = `${p.name} · FotGenie`; }, [p]);
+
+  // "Open profile" in the home page's value popup links to #value-breakdown: once the season has loaded (so the
+  // side column has its final height), jump there and move focus to it
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !p || !s || location.hash !== "#value-breakdown") return;
+    jumped.current = true;
+    requestAnimationFrame(() => {
+      const el = document.getElementById("value-breakdown");
+      if (!el) return;
+      el.scrollIntoView({ block: "start" });
+      el.focus({ preventScroll: true });
+    });
+  }, [p, s]);
   useEffect(() => () => { document.title = "FotGenie · Premier League"; }, []);
 
   // the season goes in the address so the page can be shared or reloaded as it is
@@ -128,8 +144,10 @@ export default function PlayerPage() {
                 </section>
                 <section className="mx-panel pl-card">
                   <div className="pl-card-h"><h2>Market value</h2></div>
-                  <ErrorBoundary label="market value chart" resetKey={season}><ValueChart values={p.values} season={season} /></ErrorBoundary>
+                  <ErrorBoundary label="market value chart" resetKey={season}><ValueChart values={p.values} season={season} model={p.model_values ?? []} /></ErrorBoundary>
                 </section>
+                {p.valuation && <ErrorBoundary panel label="value outlook"><ValueCard v={p.valuation} /></ErrorBoundary>}
+                {p.valuation?.breakdown && <ErrorBoundary panel label="value breakdown"><ValueBreakdown v={p.valuation} /></ErrorBoundary>}
                 <section className="mx-panel pl-card">
                   <div className="pl-card-h"><h2>Career</h2></div>
                   <ErrorBoundary label="career history" resetKey={season}><Career p={p} season={season} onPick={pick} /></ErrorBoundary>

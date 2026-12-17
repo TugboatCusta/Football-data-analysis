@@ -251,7 +251,11 @@ def parse(leagues, seasons, type_names):
                         if p:
                             people[l["player_id"]] = {"sportmonks_player_id": l["player_id"], "name": p.get("display_name"),
                                                       "full_name": p.get("name"), "common_name": p.get("common_name"),
-                                                      "birth_date": p.get("date_of_birth")}
+                                                      "birth_date": p.get("date_of_birth"),
+                                                      # seasons are read oldest first, so the newest photo wins;
+                                                      # Sportmonks' generic placeholder counts as no photo
+                                                      "image_path": None if "placeholder" in (p.get("image_path") or "placeholder")
+                                                      else p["image_path"]}
                         # bench players who never came on are left out
                         if not stats.get("minutes_played"):
                             continue

@@ -76,6 +76,23 @@ def top_values(limit: int = Query(5, ge=1, le=50)):
 
 # Chances for upcoming matches from the latest prediction run.
 # No filters gives the next gameweek; ?gameweek=20 and/or ?team=Arsenal narrow it down.
+# Rising stars from the latest Value_players.py run, plus the forecast's accuracy on past seasons: ?limit=
+@app.get("/values")
+def values(limit: int = Query(10, ge=1, le=50), top: int = Query(5, ge=1, le=50)):
+    with engine.connect() as conn:
+        result = queries.get_value_board(conn, limit, top)
+    if result is None:
+        raise HTTPException(status_code=404, detail="No player values yet. Run src/players/Value_players.py first.")
+    return result
+
+
+# How the match predictor and value model did on games and prices they hadn't seen (Track record page)
+@app.get("/track-record")
+def track_record():
+    with engine.connect() as conn:
+        return queries.get_track_record(conn)
+
+
 @app.get("/predictions")
 def predictions(gameweek: int | None = Query(None, ge=1, le=38), team: str | None = None):
     with engine.connect() as conn:

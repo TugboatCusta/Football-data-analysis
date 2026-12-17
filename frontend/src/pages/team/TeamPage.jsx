@@ -82,7 +82,7 @@ function Overview({data:d,show}){
       {heading("Players in form","Squad")}
       <p className="mx-muted">Sportmonks ratings · last five league games · at least two ratings</p>
       {d.leaders.map(p=><a className="tm-person" key={p.id} href={playerUrl(p.id)} onClick={onLink}>
-        <Portrait id={p.id}/><div>{p.name}<small>{p.position} · {p.minutes} min</small></div><b>{Number(p.rating).toFixed(2)}</b>
+        <Portrait photos={p.photos}/><div>{p.name}<small>{p.position} · {p.minutes} min</small></div><b>{Number(p.rating).toFixed(2)}</b>
       </a>)}
       {!d.leaders.length && <p>No qualifying players.</p>}
       <div className="rp-block">{heading("Season record","Stats")}

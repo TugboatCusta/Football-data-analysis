@@ -4,9 +4,13 @@ import { euros, getJson } from "../../helpers/api.js";
 import { EASE_OUT, reducedMotion } from "../../helpers/motion.js";
 import { onLink, playerUrl, teamUrl } from "../../helpers/nav.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
+import PlayerPhoto from "../../shared-components/PlayerPhoto.jsx";
 import Footer from "../../shared-components/Footer.jsx";
 import "./players.css";
 import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
+
+// fallback when a player has no photo: first letters of his first two names
+const initials = name => name.split(" ").filter(Boolean).map(w => w[0]).slice(0, 2).join("");
 
 const PAGE = 25;
 const POSITIONS = { GKP: "Goalkeepers", DEF: "Defenders", MID: "Midfielders", FWD: "Forwards" };
@@ -160,10 +164,14 @@ function StatTable({ rows, cols, sort, asc, onSort, start, quietRef }) {
             <th scope="row" className="lead">
               <div className="who">
                 <span className="rk">{start + i + 1}</span>
-                <ClubBadge team={p.club} />
+                <span className="pd-face">
+                  <span className="pd-face-frame">
+                    <PlayerPhoto photos={p.photos} size={36} fallback={<span className="pd-initials" aria-hidden="true">{initials(p.short_name)}</span>} />
+                  </span>
+                </span>
                 <span>
                   <a href={playerUrl(p.id)} onClick={onLink}>{p.name}</a>
-                  <small><a href={teamUrl(p.club)} onClick={onLink}>{p.club}</a>{p.moved_from && <> · from {p.moved_from}</>}{p.nationality && <> · {p.nationality}</>}</small>
+                  <small><ClubBadge team={p.club} /><span className="pd-club-text"><a href={teamUrl(p.club)} onClick={onLink}>{p.club}</a>{p.moved_from && <> · from {p.moved_from}</>}{p.nationality && <> · {p.nationality}</>}</span></small>
                 </span>
               </div>
             </th>
@@ -235,6 +243,13 @@ function Directory({ data }) {
   };
   const sortLabel = sort === "name" ? (asc ? "name, A to Z" : "name, Z to A")
     : COLS[sort].title.toLowerCase() + (asc ? ", lowest first" : ", highest first");
+  const countText = `${filtered.length} ${filtered.length === 1 ? "player" : "players"} · sorted by ${sortLabel}`;
+  // screen readers hear the count once typing or filtering settles, not on every keystroke
+  const [announced, setAnnounced] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setAnnounced(countText), 700);
+    return () => clearTimeout(t);
+  }, [countText]);
 
   return <>
     <div className="pd-tools" role="search">
@@ -268,9 +283,8 @@ function Directory({ data }) {
       </label>
     </div>
 
-    <p className="pd-count" role="status">
-      {filtered.length} {filtered.length === 1 ? "player" : "players"} · sorted by {sortLabel}
-    </p>
+    <p className="pd-count" aria-hidden="true">{countText}</p>
+    <p className="pd-sr" role="status">{announced}</p>
 
     {shown.length
       ? <div ref={resultsRef}><ErrorBoundary panel label="players table" resetKey={view}><Results rows={shown} view={view} onView={changeView} sort={sort} asc={asc} start={start} onSort={changeSort} quietRef={quietRef} /></ErrorBoundary></div>

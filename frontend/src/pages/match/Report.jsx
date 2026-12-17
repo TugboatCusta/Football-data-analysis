@@ -3,6 +3,7 @@ import { ArrowRight, ArrowRightLeft, Trophy, MonitorPlay, CircleDot, Goal, UserR
 import { playerUrl, onLink } from "../../helpers/nav.js";
 import { pairColours } from "../../helpers/clubColours.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
+import PlayerPhoto from "../../shared-components/PlayerPhoto.jsx";
 import { StatsCompare, Meetings, FormStrip } from "./MatchParts.jsx";
 import "./report.css";
 
@@ -83,11 +84,11 @@ function Leaders({m}) {
   </>;
 }
 
-export function Portrait({id}) {
-  const [missing,setMissing]=useState(false);
+// the player's photo from the API's list, or a plain silhouette when there's none
+export function Portrait({photos}) {
+  const none=<UserRound fill="currentColor" strokeWidth={1.5}/>;
   return <span className="rp-photo" aria-hidden="true">
-    {id && !missing ? <img src={`/players/${id}.webp`} alt="" width="36" height="36" loading="lazy" onError={()=>setMissing(true)}/>
-      : <UserRound fill="currentColor" strokeWidth={1.5}/>}
+    <PlayerPhoto photos={photos} size={44} fallback={none}/>
   </span>;
 }
 
@@ -104,7 +105,7 @@ function Pitch({m,side}) {
     const flags=[p.captain?"C":"",p.goals>0?p.goals+"G":"",p.assists>0?p.assists+"A":"",p.red_cards || p.second_yellows?"RC":p.yellow_cards?"YC":"",off?"\u2193"+minute(off):""].filter(Boolean).join(" ");
     return <div className="rp-marker" key={key(p)}>
       <Name id={p.player_id}>
-        <Portrait id={p.player_id}/>
+        <Portrait photos={p.photos}/>
         <Rating n={p.rating}/>
         <strong>{p.name.split(" ").at(-1)}</strong>
         <small>{flags}</small>
@@ -121,7 +122,7 @@ function Pitch({m,side}) {
     {players.filter(p=>!valid || !p.starter).map(p=>{
       const entry=m.events.find(e=>e.kind==="substitution" && e.sportmonks_player_id===p.sportmonks_player_id);
       return <div className="rp-sub" key={key(p)}>
-        <Portrait id={p.player_id}/>
+        <Portrait photos={p.photos}/>
         <Name id={p.player_id}>{p.name}</Name>
         <small>{entry ? "\u2191 "+minute(entry) : (p.minutes ?? "\u2014")+" min"}</small>
         <span><Rating n={p.rating}/></span>

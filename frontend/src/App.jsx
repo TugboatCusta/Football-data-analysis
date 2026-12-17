@@ -9,7 +9,11 @@ import PlayerPage from "./pages/player/PlayerPage.jsx";
 import PlayersPage from "./pages/players/PlayersPage.jsx";
 import LeaguePage from "./pages/league/LeaguePage.jsx";
 import TeamPage from "./pages/team/TeamPage.jsx";
+import TrackRecordPage from "./pages/track/TrackRecordPage.jsx";
 import ErrorBoundary from "./shared-components/ErrorBoundary.jsx";
+
+// the header's sections in their order on screen (home is the logo, at the left)
+const TABS = ["/", "/matches", "/teams", "/players", "/track-record"];
 
 // site shell: the top bar and the current page, picked from the address
 export default function App() {
@@ -29,10 +33,14 @@ export default function App() {
       (parent === "/match" && child === "/team");
     const opening = linked(from, path);
     const returning = linked(path, from);
-    if (!(opening || returning) || reducedMotion()) return;
+    // header tabs slide in from the side they sit on, so moving right brings the page in from the right
+    const tab = TABS.indexOf(path), was = TABS.indexOf(from);
+    const sideways = from !== path && tab >= 0 && was >= 0;
+    if (!(opening || returning || sideways) || reducedMotion()) return;
 
+    const forward = sideways ? tab > was : opening;
     const transition = document.getElementById("main")?.animate?.(
-      [{ opacity: 0.5, translate: opening ? "14px" : "-14px" },
+      [{ opacity: 0.5, translate: forward ? "14px" : "-14px" },
        { opacity: 1, translate: "0px" }],
       { duration: 260, easing: EASE_OUT },
     );
@@ -86,6 +94,7 @@ export default function App() {
       {path === "/" ? null
         : path === "/matches" ? <MatchesPage />
         : path === "/players" ? <PlayersPage />
+        : path === "/track-record" ? <TrackRecordPage />
         : address.startsWith("/match?") ? <MatchPage key={address} />
         : address.startsWith("/player?") ? <PlayerPage key={address.split("&")[0]} />
         : path === "/team" || path === "/teams" ? <TeamPage key={address} />

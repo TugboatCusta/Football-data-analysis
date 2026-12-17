@@ -116,7 +116,7 @@ function Watch({m,fpl=false,compact=false}) {
         {!list.length && <p className="mx-muted">No qualifying players.</p>}
         {list.slice(0,compact?2:6).map(p=>
           <a key={p.id} className="up-player" href={playerUrl(p.id)} onClick={onLink}>
-            <Portrait id={p.id}/>
+            <Portrait photos={p.photos}/>
             <div><strong>{p.name}</strong><small>{p.position} · {fpl
               ? price(p.price)+" · "+fixed(p.xg)+" xG · "+fixed(p.xa)+" xA"
               : p.starts+(p.starts===1?" start":" starts")+" · "+(p.minutes??"—")+" min · "+(p.goals??"—")+" G · "+(p.assists??"—")+" A"}</small></div>

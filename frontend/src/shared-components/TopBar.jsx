@@ -3,7 +3,7 @@ import { Menu, Search, TrendingUp, X } from "lucide-react";
 import { searchKey } from "../helpers/motion.js";
 import { onLink } from "../helpers/nav.js";
 
-const LINKS = ["Matches", "Teams", "Players", "Transfers"];
+const LINKS = [["Matches", "/matches"], ["Teams", "/teams"], ["Players", "/players"], ["Track record", "/track-record"]];
 
 // frosted top bar; turns solid and shows a small search once the home banner scrolls away
 export default function TopBar({ onSearch, home }) {
@@ -52,11 +52,10 @@ export default function TopBar({ onSearch, home }) {
         {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
       </button>
       <nav className="nav" id="site-nav" aria-label="Sections">
-        {LINKS.map(l => l !== "Transfers"
-          ? <a key={l} href={"/" + l.toLowerCase()}
-              aria-current={location.pathname === "/" + l.toLowerCase() ? "page" : undefined}
-              onClick={e=>{setMenuOpen(false);onLink(e);}}>{l}</a>
-          : <a key={l} aria-disabled="true" title="Coming soon">{l}</a>)}
+        {LINKS.map(([label, href]) => (
+          <a key={href} href={href} aria-current={location.pathname === href ? "page" : undefined}
+            onClick={e=>{setMenuOpen(false);onLink(e);}}>{label}</a>
+        ))}
       </nav>
     </header>
   );
