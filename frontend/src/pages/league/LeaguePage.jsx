@@ -7,6 +7,7 @@ import { useSlideTo } from "../../helpers/useSlideTo.js";
 import Footer from "../../shared-components/Footer.jsx";
 import LeagueTable from "./LeagueTable.jsx";
 import { StatCards, StatList } from "./StatCards.jsx";
+import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 
 const TABS = [["table", "Table"], ["players", "Player stats"], ["teams", "Team stats"]];
 const VIEWS = ["all", "home", "away", "last5"];
@@ -137,6 +138,7 @@ export default function LeaguePage() {
 
         {res.data && (
           <div ref={results} className={res.stale ? "pl-stale" : undefined}>
+            <ErrorBoundary panel resetKey={`${tab}|${season}|${view}|${stat}`}>
             {tab === "table" && (
               <LeagueTable rows={res.data} season={season} current={season === current} view={view}
                 onView={v => go({ view: v === "all" ? null : v })} />
@@ -145,6 +147,7 @@ export default function LeaguePage() {
             {tab !== "table" && stat && res.data.cards?.rows && (
               <StatList kind={tab} card={res.data.cards} backUrl={`/league?${new URLSearchParams({ tab, season })}`} />
             )}
+            </ErrorBoundary>
           </div>
         )}
       </main>

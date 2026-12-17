@@ -563,6 +563,84 @@ def get_player_index(conn):
              "club": r["main_club"], "season": r["season"]} for r in rows]
 
 
+# Players directory: one row per player registered this season (FPL), with the Sportmonks
+# whole-season row for rating and mid-season moves, and the latest dated Transfermarkt value.
+# Values stop at June 2026, so they describe last season and stay null when missing.
+def get_player_directory(conn):
+    season = conn.execute(text("SELECT MAX(season) FROM player_season_stats")).scalar()
+    rows = conn.execute(text("""
+        SELECT s.player_id, p.player_name, p.known_as, p.fpl_position, p.nationality,
+               DATE_PART('year', AGE(CURRENT_DATE, p.birth_date))::int AS age,
+               t.matches_name AS club, s.starts, s.minutes, s.goals, s.assists,
+               s.expected_goals, s.expected_assists, s.clean_sheets, s.fpl_points, s.fpl_price_end,
+               ps.appearances, ps.rating, ps.position_group, ps.club AS club_path, ps.ranked,
+               ps.shots_total, ps.successful_dribbles, ps.goals_per90, ps.key_passes, ps.big_chances_created,
+               ps.pass_accuracy_pct, ps.tackles_won, ps.interceptions, ps.ball_recoveries, ps.duels_won,
+               ps.saves, ps.goals_conceded, ps.save_pct, ps.shots_on_target, ps.chances_created,
+               ps.clearances, ps.blocked_shots, ps.aerials_won,
+               v.market_value_eur, v.value_date
+        FROM player_season_stats s
+        JOIN players p USING (player_id)
+        LEFT JOIN teams t ON t.team_name = s.team_name
+        LEFT JOIN player_seasons ps ON ps.player_id = s.player_id AND ps.season = s.season AND ps.is_season_view
+        LEFT JOIN LATERAL (
+            SELECT market_value_eur, value_date FROM player_values pv
+            WHERE pv.player_id = s.player_id ORDER BY value_date DESC LIMIT 1
+        ) v ON true
+        WHERE s.season = :season
+        ORDER BY s.fpl_points DESC NULLS LAST, s.minutes DESC NULLS LAST, p.player_name
+    """), {"season": season}).mappings().all()
+    return {
+        "season": season,
+        "players": [{
+            "id": r["player_id"],
+            "name": r["player_name"],
+            "short_name": r["known_as"] or r["player_name"],
+            "club": r["club"],
+            # "Chelsea -> Man City" marks a mid-season move; totals cover both clubs
+            "moved_from": r["club_path"].split(" -> ")[0] if r["club_path"] and " -> " in r["club_path"] else None,
+            "position": r["fpl_position"],
+            "position_group": r["position_group"],
+            "nationality": r["nationality"],
+            "age": r["age"],
+            "apps": _count(r["appearances"]),
+            "starts": r["starts"],
+            "minutes": r["minutes"],
+            "goals": r["goals"],
+            "assists": r["assists"],
+            "xg": _num(r["expected_goals"], 2),
+            "xa": _num(r["expected_assists"], 2),
+            "clean_sheets": r["clean_sheets"],
+            "fpl_points": r["fpl_points"],
+            "fpl_price": _num(r["fpl_price_end"], 1),
+            "rating": _num(r["rating"], 2),
+            # per-90 and percentage stats only rank with enough minutes (900+ or 30% of the club's)
+            "ranked": bool(r["ranked"]),
+            "shots": _count(r["shots_total"]),
+            "dribbles": _count(r["successful_dribbles"]),
+            "shots_on_target": _count(r["shots_on_target"]),
+            "chances_created": _count(r["chances_created"]),
+            "clearances": _count(r["clearances"]),
+            "blocked_shots": _count(r["blocked_shots"]),
+            "aerials_won": _count(r["aerials_won"]),
+            "goals_per90": _num(r["goals_per90"], 2),
+            "key_passes": _count(r["key_passes"]),
+            "big_chances_created": _count(r["big_chances_created"]),
+            "pass_pct": _num(r["pass_accuracy_pct"], 1),
+            "tackles_won": _count(r["tackles_won"]),
+            "interceptions": _count(r["interceptions"]),
+            "recoveries": _count(r["ball_recoveries"]),
+            "duels_won": _count(r["duels_won"]),
+            "saves": _count(r["saves"]),
+            "conceded": _count(r["goals_conceded"]),
+            # a save rate only means something for goalkeepers
+            "save_pct": _num(r["save_pct"], 1) if r["fpl_position"] == "GKP" else None,
+            "value_eur": int(r["market_value_eur"]) if r["market_value_eur"] is not None else None,
+            "value_date": r["value_date"].isoformat() if r["value_date"] else None,
+        } for r in rows],
+    }
+
+
 def _count(v):
     return int(v) if v is not None else None
 

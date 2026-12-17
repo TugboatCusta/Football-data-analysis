@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { Centre, Club, TableLine, When } from "./MatchParts.jsx";
 import { Upcoming, Countdown } from "./Upcoming.jsx";
 import { Report, Scorers } from "./Report.jsx";
+import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 
 const reportTabs = ["Overview","Timeline","Lineups","Stats","Players","H2H"].map(label => ({label,id:label.toLowerCase()}));
 const previewTabs = ["Overview","Predictions","Team stats","Players","H2H"].map(label => ({label,id:label.toLowerCase().replace(" ","-")}));
@@ -68,7 +69,9 @@ export default function MatchView({ m }) {
             ))}
           </div>
           <div role="tabpanel" id={`${base}-p`} aria-labelledby={`${base}-${tab}`}>
-            <Body key={m.finished ? tab : "preview"} m={m} tab={tab} playersVisited={playersVisited} open={id => { setTab(id); refs.current[id].focus(); }} />
+            <ErrorBoundary resetKey={tab}>
+              <Body key={m.finished ? tab : "preview"} m={m} tab={tab} playersVisited={playersVisited} open={id => { setTab(id); refs.current[id].focus(); }} />
+            </ErrorBoundary>
           </div>
     </div>
   );

@@ -19,11 +19,14 @@ export default function ValueChart({ values, season }) {
   const [w, setW] = useState(0);
   const [hl, setHl] = useState(null);
 
+  // with no valuations the chart box is never drawn, so there is nothing to measure
+  const hasValues = values.length > 0;
   useEffect(() => {
+    if (!hasValues || !box.current) return;
     const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
     ro.observe(box.current);
     return () => ro.disconnect();
-  }, []);
+  }, [hasValues]);
 
   if (!values.length) return <p className="mx-muted">Transfermarkt has no market value on record for him.</p>;
 

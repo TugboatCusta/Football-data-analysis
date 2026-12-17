@@ -10,6 +10,7 @@ import { SquadTable } from "../match/Squads.jsx";
 import { Options, Portrait } from "../match/Report.jsx";
 import LeagueTable from "../league/LeagueTable.jsx";
 import "./team.css";
+import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 
 const tabs=["Overview","Fixtures","Squad","Stats","Standings","Transfers","History"];
 const names=Object.keys(clubs).sort();
@@ -203,7 +204,7 @@ function Profile({team}){
       {row && <MetricRow items={[["Rank",row.position],["Played",row.played],["GD",signed(row.goal_difference)],["Points",row.points]]}/>}
     </header>
     <nav className="mx-tabs" aria-label="Team sections">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>show(t)}>{t}</button>)}</nav>
-    <div key={tab} className={tab==="Standings"?"rp-change":"rp-body"}>{panels[tab]}</div>
+    <div key={tab} className={tab==="Standings"?"rp-change":"rp-body"}><ErrorBoundary resetKey={tab}>{panels[tab]}</ErrorBoundary></div>
   </div>;
 }
 

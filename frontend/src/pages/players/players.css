@@ -1,0 +1,136 @@
+.players-dir{
+  width:min(1140px,92%);
+  margin:auto;
+  padding:102px 0 60px;
+  min-height:80vh;
+  font:500 15px/1.4 Barlow,sans-serif;
+
+  h1,p{margin:0}
+  h1{font:700 52px/1.1 var(--cond);text-wrap:balance}
+  .pd-bar p,small,.pd-count{color:var(--muted)}
+  .pd-bar p{margin-top:5px}
+  .pd-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+  /* filters: same pill controls as the Matches hub */
+  .pd-tools{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 14px}
+  .pd-tools select,.pd-search{height:40px;border-radius:30px;background:#1e2126;color:var(--text);font:600 14px Barlow,sans-serif}
+  .pd-tools select{border:0;border-right:12px solid transparent;padding:0 12px 0 16px;cursor:pointer;max-width:270px}
+  .pd-search{flex:1 1 240px;display:flex;align-items:center;gap:9px;padding:0 16px;color:var(--muted)}
+  .pd-search input{flex:1;min-width:0;height:100%;background:none;border:0;color:var(--text);font:inherit;outline:none}
+  .pd-search input::placeholder{color:var(--faint)}
+  .pd-search:focus-within,.pd-tools select:focus-visible{outline:2px solid var(--accent);outline-offset:0}
+  .pd-tools select:hover{background:#272c32}
+  /* dropdowns open the same way as in the Matches hub where the browser supports styling them */
+  @supports (appearance:base-select){
+    .pd-tools select,.pd-tools select::picker(select){appearance:base-select}
+    .pd-tools select{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-block:0}
+    .pd-tools select::picker(select){
+      background:var(--panel);color:var(--text);border:1px solid var(--line);
+      border-radius:12px;padding:5px;margin-block:5px;max-height:min(40dvh,320px);
+      box-shadow:0 12px 30px #0005;transform-origin:top center;
+    }
+    .pd-tools option{padding:8px 10px;border-radius:7px;font:500 14px Barlow}
+    .pd-tools option:checked{color:var(--accent);background:#192922}
+    .pd-tools option:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+    @media(hover:hover){.pd-tools option:hover{background:var(--line)}}
+    @media(prefers-reduced-motion:no-preference){
+      .pd-tools select::picker-icon{transition:transform .18s var(--ease-out)}
+      .pd-tools select:open::picker-icon{transform:rotate(180deg)}
+      .pd-tools select::picker(select){
+        opacity:0;transform:scale(.95);
+        transition:opacity .18s var(--ease-out),transform .18s var(--ease-out),
+          display .18s allow-discrete,overlay .18s allow-discrete;
+      }
+      .pd-tools select:open::picker(select){opacity:1;transform:scale(1)}
+      @starting-style{
+        .pd-tools select:open::picker(select){opacity:0;transform:scale(.95)}
+      }
+    }
+  }
+  @media(prefers-reduced-motion:no-preference){
+    .pd-tools select{transition:background-color .16s}
+  }
+  .pd-check{display:flex;align-items:center;gap:8px;min-height:40px;font-size:14px;color:var(--muted);cursor:pointer}
+  .pd-check input{width:18px;height:18px;accent-color:var(--accent)}
+  .pd-count{font-size:13px;margin-bottom:10px}
+  .pd-empty{padding:48px 0;text-align:center;color:var(--muted)}
+
+  /* results: dense stats table; the player column stays put while the stats scroll on phones */
+  .pd-results{background:#14161a;border-radius:var(--radius);overflow:hidden}
+  .pd-scroll{overflow-x:auto;overscroll-behavior-x:contain}
+
+  /* stat view tabs, joined to the top of the table as on club pages */
+  .pd-tabs{display:flex;gap:4px;padding:0 14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+  .pd-tabs button{flex:none;height:50px;padding:0 14px;font:600 15px Barlow,sans-serif;color:var(--muted);box-shadow:inset 0 -3px transparent}
+  .pd-tabs button:hover{color:var(--text)}
+  .pd-tabs button[aria-pressed=true]{color:var(--text);box-shadow:inset 0 -3px var(--accent)}
+  .pd-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-4px;border-radius:10px}
+  @media(prefers-reduced-motion:no-preference){
+    .pd-tabs button{transition:color 160ms,box-shadow 200ms var(--ease-out)}
+  }
+  .pd-results table{width:100%;border-collapse:separate;border-spacing:0;white-space:nowrap}
+  .pd-results th,.pd-results td{padding:9px 10px;text-align:right;font-weight:500}
+  .pd-results td{font:600 17px var(--cond);letter-spacing:.01em}
+  .pd-results thead th{font-size:13px;color:var(--muted);vertical-align:bottom}
+  /* full-word headings wrap onto two lines instead of widening every column */
+  .pd-results thead th:not(.lead){white-space:normal;min-width:64px;max-width:104px;line-height:1.2}
+  /* headings line up with the right edge of their numbers, even when they wrap */
+  .pd-results thead button{display:inline-flex;align-items:flex-end;gap:4px;font-weight:600;padding:4px 0;color:inherit;text-align:inherit}
+  .pd-results thead .lead button{flex-direction:row-reverse}
+  /* the arrow appears on hover and stays on the sorted column; it turns over when the order flips */
+  .pd-results thead button svg{margin-bottom:2px;opacity:0}
+  .pd-results thead button:is(:hover,:focus-visible) svg{opacity:.55}
+  .pd-results thead button.on svg{opacity:1}
+  .pd-results thead button.up svg{transform:rotate(180deg)}
+  /* the player column takes about a third; the stat columns share the rest evenly */
+  .pd-results thead th.lead{width:30%;min-width:230px}
+  .pd-results thead th.pd-text{padding-bottom:13px}
+  .pd-results thead button:hover{color:var(--text)}
+  .pd-results thead button.on{color:var(--accent)}
+  .pd-results thead th{padding-top:14px;border-bottom:1px solid var(--line)}
+  .pd-results .lead{position:sticky;left:0;z-index:1;background:#14161a;text-align:left;box-shadow:1px 0 var(--line)}
+  .pd-results tbody tr>*{border-top:1px solid var(--line)}
+  .pd-results tbody tr:first-child>*{border-top:0}
+  @media(hover:hover) and (pointer:fine){.pd-results tbody tr:hover>*{background:#1b1e23}}
+  /* the sorted column is tinted so the ranking reads down the page */
+  .pd-results thead th[aria-sort],.pd-results td.on{background:rgba(54,210,122,.07)}
+  .pd-results td.on{color:var(--accent)}
+  .pd-results td.thin{color:var(--faint)}
+  /* the sort tint follows the chosen column instead of jumping */
+  @media(prefers-reduced-motion:no-preference){
+    .pd-results td,.pd-results thead th{transition:background-color 200ms var(--ease-out),color 200ms var(--ease-out)}
+    .pd-results thead button svg{transition:opacity 160ms,transform 240ms var(--ease-out)}
+  }
+  .who{display:flex;align-items:center;gap:12px}
+  .rk{width:22px;text-align:right;font:600 14px var(--cond);color:var(--faint)}
+  .who>span:last-child{display:grid;gap:1px;min-width:0}
+  .who a{font-weight:600}
+  .who a:hover{color:var(--accent)}
+  .who small{font-size:13px;font-weight:400;color:var(--muted)}
+  .who small a{font-weight:400}
+  .pos{font:600 13px var(--cond);letter-spacing:.04em;color:var(--muted)}
+  .pd-results .pd-text{text-align:left}
+  tr.idle td,tr.idle .who a{color:var(--faint)}
+
+  .pd-pages{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:18px;color:var(--muted);font-size:14px}
+  .pd-pages button{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#1e2126}
+  .pd-pages button:enabled:hover{background:#272c32}
+  .pd-pages button:disabled{opacity:.32;cursor:default}
+  @media(prefers-reduced-motion:no-preference){
+    .pd-pages button{transition:background-color .16s,transform .16s var(--ease-out)}
+    .pd-pages button:enabled:active{transform:scale(.95)}
+  }
+
+  @media(max-width:600px){
+    h1{font-size:40px}
+    /* two dropdowns per row; a dropdown never grows past its share for a long option */
+    .pd-search{flex-basis:100%}
+    .pd-tools>label:not(.pd-search,.pd-check){flex:1 1 calc(50% - 5px);min-width:0}
+    .pd-tools select{width:100%;max-width:none}
+    .pd-results thead th.lead{width:auto}
+    .who small{display:none}
+    .who>span:last-child{max-width:132px}
+    .pd-results thead th.lead{min-width:190px}
+    .who a{overflow:hidden;text-overflow:ellipsis}
+  }
+}

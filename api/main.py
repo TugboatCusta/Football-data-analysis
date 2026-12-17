@@ -116,6 +116,13 @@ def players():
         return queries.get_player_index(conn)
 
 
+# Players directory: every player registered this season, one row each
+@app.get("/players/directory")
+def player_directory():
+    with engine.connect() as conn:
+        return queries.get_player_directory(conn)
+
+
 # One player's page: who he is, his seasons and his market value history: ?id=92
 @app.get("/player")
 def player(id: int):

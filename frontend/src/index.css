@@ -294,6 +294,17 @@ footer .updated{display:block;margin-top:6px}
 .retry{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border-radius:999px;font-weight:600;background:var(--accent);color:var(--accent-ink);transition:filter .2s,transform .16s var(--ease-out)}
 .retry:hover{filter:brightness(1.08)}
 .retry:active{transform:scale(.97)}
+/* error boundary fallbacks: a section or a whole page that crashed while drawing */
+.crash{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 20px;padding:14px 24px 20px;color:var(--muted);font-size:14px}
+.crash .retry{height:36px;padding:0 16px;font-size:14px}
+.crash.mx-panel{padding:20px 24px}
+.crash p{margin:0;max-width:60ch}
+.crash-page{width:min(720px,92%);margin:auto;padding:150px 0 90px;min-height:70vh;text-align:center}
+.crash-page h1{font:700 clamp(34px,5vw,48px)/1.1 var(--cond);text-wrap:balance}
+.crash-page p{margin:14px auto 26px;color:var(--muted);max-width:52ch}
+.crash-page div{display:flex;justify-content:center;align-items:center;gap:20px;flex-wrap:wrap}
+.crash-home{font-weight:600;padding:10px 4px;text-decoration:underline;text-underline-offset:4px}
+.crash-home:hover{color:var(--accent)}
 
 /* load sequence: once per container, which stays mounted when data arrives, so it never replays.
    fill is backwards only, so no stacking context is left behind once it ends */

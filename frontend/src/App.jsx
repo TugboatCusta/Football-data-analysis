@@ -6,8 +6,10 @@ import HomePage from "./pages/home/HomePage.jsx";
 import MatchPage from "./pages/match/MatchPage.jsx";
 import MatchesPage from "./pages/matches/MatchesPage.jsx";
 import PlayerPage from "./pages/player/PlayerPage.jsx";
+import PlayersPage from "./pages/players/PlayersPage.jsx";
 import LeaguePage from "./pages/league/LeaguePage.jsx";
 import TeamPage from "./pages/team/TeamPage.jsx";
+import ErrorBoundary from "./shared-components/ErrorBoundary.jsx";
 
 // site shell: the top bar and the current page, picked from the address
 export default function App() {
@@ -76,17 +78,20 @@ export default function App() {
       <a className="skip" href="#main">Skip to content</a>
       <TopBar onSearch={focusSearch} home={path === "/"} />
       {/* Preserve the open table, forecasts and gameweek while visiting a club. */}
+      <ErrorBoundary page resetKey={address}>
       {(path === "/" || viewingClubFromHome) &&
         <Activity mode={viewingClubFromHome ? "hidden" : "visible"}>
           <HomePage searchRef={searchRef} hidden={viewingClubFromHome} />
         </Activity>}
       {path === "/" ? null
         : path === "/matches" ? <MatchesPage />
+        : path === "/players" ? <PlayersPage />
         : address.startsWith("/match?") ? <MatchPage key={address} />
         : address.startsWith("/player?") ? <PlayerPage key={address.split("&")[0]} />
         : path === "/team" || path === "/teams" ? <TeamPage key={address} />
         : address.startsWith("/league") ? <LeaguePage />
         : <HomePage searchRef={searchRef} />}
+      </ErrorBoundary>
     </>
   );
 }

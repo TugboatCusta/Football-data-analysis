@@ -7,6 +7,7 @@ import ClubBadge from "../../shared-components/ClubBadge.jsx";
 import Footer from "../../shared-components/Footer.jsx";
 import MatchPreview, { Chances, Score } from "./MatchPreview.jsx";
 import "./matches.css";
+import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 
 const size = 5;
 const modes = ["date", "round", "team"];
@@ -195,14 +196,14 @@ function Browser({ data, table }) {
               <ChevronRight size={18} aria-hidden />
             </div>
             {mobile && <div className="mh-inline" inert={!active}>
-              <div><MatchPreview match={m} table={table} prediction={predictions[i]} /></div>
+              <div><ErrorBoundary label="match preview"><MatchPreview match={m} table={table} prediction={predictions[i]} /></ErrorBoundary></div>
             </div>}
           </div>;
         })}
       </section>
       <aside>
-        {!mobile && games[selected] && <MatchPreview key={filterKey + "|" + selected}
-          match={games[selected]} table={table} prediction={predictions[selected]} />}
+        {!mobile && games[selected] && <ErrorBoundary panel label="match preview" key={filterKey + "|" + selected}>
+          <MatchPreview match={games[selected]} table={table} prediction={predictions[selected]} /></ErrorBoundary>}
         <details className="mh-box">
           <summary>How the Genie works <ChevronDown size={16} aria-hidden /></summary>
           <p>The Genie estimates home win, draw and away win chances using past results, team form and Elo ratings. Green marks the most likely outcome. Rounded percentages may add up to 99% or 101%.</p>

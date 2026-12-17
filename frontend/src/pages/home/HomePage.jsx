@@ -12,6 +12,7 @@ import FixturesPanel from "./FixturesPanel.jsx";
 import LeaguesPanel from "./LeaguesPanel.jsx";
 import TransferValuesPanel from "./TransferValuesPanel.jsx";
 import NewsPanel from "./NewsPanel.jsx";
+import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 
 
 // home page: video background, banner with countdown and search, then the three columns of panels
@@ -88,17 +89,17 @@ export default function HomePage({ searchRef, hidden = false }) {
         <div className="col left">
           <LeaguesPanel />
           {ready
-            ? <TablePanel table={table} />
+            ? <ErrorBoundary panel label="table"><TablePanel table={table} /></ErrorBoundary>
             : <PlaceholderPanel title="Table" rows={6} status={state.status} />}
         </div>
         <div className="col mid">
           {ready
-            ? <FixturesPanel gameweeks={fixtures.gameweeks} nextGw={nextGw} />
+            ? <ErrorBoundary panel label="fixtures"><FixturesPanel gameweeks={fixtures.gameweeks} nextGw={nextGw} /></ErrorBoundary>
             : <PlaceholderPanel title="Upcoming fixtures" rows={8} status={state.status} />}
         </div>
         <div className="col right">
           {ready && values?.players?.length > 0
-            ? <TransferValuesPanel values={values} />
+            ? <ErrorBoundary panel label="transfer values"><TransferValuesPanel values={values} /></ErrorBoundary>
             : <PlaceholderPanel title="Transfer value" rows={5} status={ready ? "error" : state.status} />}
           <NewsPanel />
         </div>

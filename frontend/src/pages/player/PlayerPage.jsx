@@ -5,6 +5,7 @@ import { onBack } from "../../helpers/nav.js";
 import Footer from "../../shared-components/Footer.jsx";
 import { Career, Header, MatchLog, Percentiles, SeasonPicker, Summary } from "./PlayerParts.jsx";
 import ValueChart from "./ValueChart.jsx";
+import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 
 // loads one thing from the API; status is "loading", "error", "missing" or "ready".
 // the answer remembers which request it belongs to, so a new path or a retry reads as loading straight away;
@@ -118,26 +119,26 @@ export default function PlayerPage() {
 
             <div className={`pl-grid${stale ? " pl-stale" : ""}`}>
               <div className="pl-main">
-                {s ? <Percentiles s={s} /> : detail.status !== "error" && <div className="mx-panel pl-card pl-wait" aria-hidden="true"><span className="sk" /><span className="sk" /><span className="sk" /></div>}
+                {s ? <ErrorBoundary panel label="season performance" resetKey={season}><Percentiles s={s} /></ErrorBoundary> : detail.status !== "error" && <div className="mx-panel pl-card pl-wait" aria-hidden="true"><span className="sk" /><span className="sk" /><span className="sk" /></div>}
               </div>
               <div className="pl-side">
                 <section className="mx-panel pl-card">
                   <div className="pl-card-h"><h2>{s?.season ?? season} season</h2></div>
-                  {s ? <Summary s={s} /> : <div className="pl-wait" aria-hidden="true"><span className="sk" /><span className="sk" /></div>}
+                  {s ? <ErrorBoundary label="season summary" resetKey={season}><Summary s={s} /></ErrorBoundary> : <div className="pl-wait" aria-hidden="true"><span className="sk" /><span className="sk" /></div>}
                 </section>
                 <section className="mx-panel pl-card">
                   <div className="pl-card-h"><h2>Market value</h2></div>
-                  <ValueChart values={p.values} season={season} />
+                  <ErrorBoundary label="market value chart" resetKey={season}><ValueChart values={p.values} season={season} /></ErrorBoundary>
                 </section>
                 <section className="mx-panel pl-card">
                   <div className="pl-card-h"><h2>Career</h2></div>
-                  <Career p={p} season={season} onPick={pick} />
+                  <ErrorBoundary label="career history" resetKey={season}><Career p={p} season={season} onPick={pick} /></ErrorBoundary>
                 </section>
               </div>
               {/* under the season's stats, not below the whole grid, so a short stats panel (goalkeepers) leaves no gap */}
               <section className="mx-panel pl-card pl-matches">
                 <div className="pl-card-h"><h2>Matches</h2></div>
-                {s ? <MatchLog s={s} /> : <div className="pl-wait" aria-hidden="true"><span className="sk" /><span className="sk" /></div>}
+                {s ? <ErrorBoundary label="match list" resetKey={season}><MatchLog s={s} /></ErrorBoundary> : <div className="pl-wait" aria-hidden="true"><span className="sk" /><span className="sk" /></div>}
               </section>
             </div>
 
