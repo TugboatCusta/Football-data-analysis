@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { euros, getJson } from "../../helpers/api.js";
-import { EASE_OUT, reducedMotion } from "../../helpers/motion.js";
+import { dayMonthYear } from "../../helpers/time.js";
+import { EASE_OUT, skipMotion } from "../../helpers/motion.js";
 import { onLink, playerUrl, teamUrl } from "../../helpers/nav.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
 import PlayerPhoto from "../../shared-components/PlayerPhoto.jsx";
@@ -27,7 +28,7 @@ const COLS = {
   xg: { head: "Expected goals", title: "Expected goals", dp: 1 },
   xa: { head: "Expected assists", title: "Expected assists", dp: 1 },
   rating: { head: "Rating", title: "Average match rating", dp: 2 },
-  value_eur: { head: "Market value", title: "Transfermarkt market value, June 2026", eur: true },
+  value_eur: { head: "Market value", title: "Latest recorded Transfermarkt value", eur: true },
   shots: { head: "Shots", title: "Shots" },
   goals_per90: { head: "Goals per 90 minutes", title: "Goals per 90 minutes", dp: 2, rate: true },
   dribbles: { head: "Dribbles won", title: "Successful dribbles" },
@@ -46,7 +47,7 @@ const COLS = {
   saves: { head: "Saves", title: "Saves" },
   conceded: { head: "Goals conceded", title: "Goals conceded", low: true },
   save_pct: { head: "Save rate (%)", title: "Save rate, as a percentage of shots on target faced", dp: 1, rate: true },
-  clean_sheets: { head: "Clean sheets", title: "Clean sheets" },
+  clean_sheets: { head: "FPL clean sheets", title: "FPL clean sheets" },
 };
 // stat views: label, columns, default sort
 const VIEWS = {
@@ -108,7 +109,7 @@ function useRowMotion(body, rows, cols, quietRef) {
     lastCols.current = cols;
     const still = quietRef.current;
     quietRef.current = false;
-    if (!before.size || reducedMotion()) return;
+    if (!before.size || skipMotion()) return;
     let entering = 0;
     for (const tr of tbody.rows) {
       // a row caught mid-slide starts its next move from where it is on screen, not where it was headed
@@ -120,9 +121,9 @@ function useRowMotion(body, rows, cols, quietRef) {
       // a jump across most of the table reads better as a fresh row than a long slide
       if (from == null || Math.abs(shift) > 520) {
         tr.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
-          { duration: 200, delay: Math.min(entering++, 8) * 14, easing: EASE_OUT, fill: "backwards" });
+          { duration: 160, delay: Math.min(entering++, 6) * 10, easing: EASE_OUT, fill: "backwards" });
       } else if (Math.abs(shift) > 0.5) {
-        tr.animate([{ transform: `translateY(${shift}px)` }, { transform: "none" }], { duration: 280, easing: EASE_OUT });
+        tr.animate([{ transform: `translateY(${shift}px)` }, { transform: "none" }], { duration: 220, easing: EASE_OUT });
       }
     }
     if (colsChanged && !still) {
@@ -180,7 +181,7 @@ function StatTable({ rows, cols, sort, asc, onSort, start, quietRef }) {
             {cols.map(k => {
               const thin = COLS[k].rate && !p.ranked && p[k] != null;
               return <td key={k} className={[sort === k && "on", thin && "thin"].filter(Boolean).join(" ") || undefined}
-                title={thin ? "Too few minutes to rank" : undefined}>{cell(p, k)}</td>;
+                title={k === "value_eur" && p.value_date ? dayMonthYear(p.value_date) : thin ? "Too few minutes to rank" : undefined}>{cell(p, k)}</td>;
             })}
           </tr>
         ))}
@@ -234,7 +235,7 @@ function Directory({ data }) {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const page = Math.min(pages, Math.max(1, parseInt(f.page) || 1));
   const start = (page - 1) * PAGE;
-  const shown = filtered.slice(start, start + PAGE);
+  const shown = useMemo(() => filtered.slice(start, start + PAGE), [filtered, start]);
   // a new page starts at its first row; jump back up if the table top has scrolled away
   const turn = n => {
     change({ page: String(n) });
@@ -336,6 +337,6 @@ export default function PlayersPage() {
       </p>}
       {data && <Directory data={data} />}
     </main>
-    <Footer>Stats from Fantasy Premier League and Sportmonks. Values are Transfermarkt’s latest, from June 2026; newer signings may have none.</Footer>
+    <Footer>Season totals cover all clubs. Stats come from Sportmonks, with expected goals, expected assists and clean sheets from Fantasy Premier League. Each market value uses the latest Transfermarkt price on file for that player. Dates vary by player.</Footer>
   </>;
 }

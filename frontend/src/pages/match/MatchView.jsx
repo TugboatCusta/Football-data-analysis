@@ -69,6 +69,7 @@ export default function MatchView({ m }) {
             ))}
           </div>
           <div role="tabpanel" id={`${base}-p`} aria-labelledby={`${base}-${tab}`}>
+            <h2 className="visually-hidden">{TABS.find(t => t.id === tab).label}</h2>
             <ErrorBoundary resetKey={tab}>
               <Body key={m.finished ? tab : "preview"} m={m} tab={tab} playersVisited={playersVisited} open={id => { setTab(id); refs.current[id].focus(); }} />
             </ErrorBoundary>

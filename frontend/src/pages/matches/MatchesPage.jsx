@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import usePredictions from "../../helpers/usePredictions.js";
 import { getJson } from "../../helpers/api.js";
 import { teamUrl, onLink } from "../../helpers/nav.js";
 import { dayKey, longDay, tzLabel } from "../../helpers/time.js";
@@ -36,23 +37,27 @@ function schedule(fixtures) {
   return { all, rounds, days, teams, first };
 }
 
-// One request per visible round, even when the team view spans several weeks.
-function usePredictions(games) {
-  const [cache, setCache] = useState({});
-  const missing = [...new Set(games.filter(m => !m.finished && !cache[m.round]).map(m => m.round))].join(",");
-  useEffect(() => {
-    if (!missing) return;
-    const controller = new AbortController();
-    Promise.all(missing.split(",").map(async round => {
-      const data = await getJson("/predictions?gameweek=" + round, controller.signal).catch(() => null);
-      return [round, data?.predictions ?? []];
-    })).then(entries => {
-      if (!controller.signal.aborted) setCache(prev => ({ ...prev, ...Object.fromEntries(entries) }));
-    });
-    return () => controller.abort();
-  }, [missing]);
-  return games.map(m => m.finished ? null : cache[m.round]?.find(p =>
-    p.home_team === m.home_team && p.away_team === m.away_team));
+function initialView({ days, rounds, teams, first, all }) {
+  const params = new URLSearchParams(location.search);
+  const requested = params.get("mode");
+  const mode = modes.includes(requested) && (requested !== "date" || days.length)
+    ? requested : days.length ? "date" : "round";
+  const team = teams.includes(params.get("team")) ? params.get("team") : teams[0];
+  const date = params.get("date");
+  const day = date && date >= days[0] && date <= days.at(-1) && /^\d{4}-\d\d-\d\d$/.test(date)
+    && dayKey(date + "T12:00:00") === date ? date : first.day;
+  const round = rounds.includes(params.get("round")) ? params.get("round") : first.round;
+  const start = Number(params.get("start"));
+  const count = all.filter(m => m.home_team === team || m.away_team === team).length;
+  return {
+    mode, team,
+    day: mode === "round" ? all.find(m => m.round === round && m.kickoff)?.day ?? day : day,
+    round: mode === "date" ? all.find(m => m.day === day)?.round ?? round : round,
+    start: mode === "team" && params.has("start") && Number.isInteger(start) && start > -size && start < count
+      ? start : null,
+    selected: history.state?.matches?.selected,
+    open: history.state?.matches?.open,
+  };
 }
 
 function FixtureClub({ team, home }) {
@@ -63,14 +68,27 @@ function FixtureClub({ team, home }) {
 }
 
 function Browser({ data, table }) {
-  const {all, rounds, teams, days, first} = data;
+  const {all, rounds, teams, days} = data;
   const mobile = useSyncExternalStore(subscribe, () => compact.matches);
-  const [view, setView] = useState(() => history.state?.matches ?? {
-    mode: days.length ? "date" : "round", round: first.round, day: first.day, team: teams[0],
-  });
+  const [view, setView] = useState(() => initialView(data));
+  useEffect(() => {
+    function restore() {
+      if (location.pathname === "/matches") setView(initialView(data));
+    }
+    addEventListener("popstate", restore);
+    addEventListener("navigate", restore);
+    return () => {
+      removeEventListener("popstate", restore);
+      removeEventListener("navigate", restore);
+    };
+  }, [data]);
   function change(patch) {
     const next = {...view, selected: null, open: false, ...patch};
-    history.replaceState({...history.state, matches: next}, "");
+    const params = new URLSearchParams({mode: next.mode});
+    params.set(next.mode, next.mode === "date" ? next.day : next[next.mode]);
+    if (next.mode === "team" && next.start != null) params.set("start", next.start);
+    const matches = {selected: next.selected, open: next.open};
+    history.replaceState({...history.state, matches}, "", "/matches?" + params);
     setView(next);
   }
   const { mode, day, round, team } = view;
@@ -120,7 +138,9 @@ function Browser({ data, table }) {
   const games = byTeam ? season.slice(offset, start + size) :
     all.filter(m => byDate ? m.day === day : m.round === round);
   const selected = view.selected ?? (byTeam && view.start == null ? target - offset : 0);
-  const predictions = usePredictions(games);
+  const { cache, failed, retry } = usePredictions(games.filter(m => !m.finished).map(m => m.round));
+  const predictions = games.map(m => m.finished ? null : cache[m.round]?.predictions.find(p =>
+    p.home_team === m.home_team && p.away_team === m.away_team));
   const showOdds = predictions.some(Boolean);
   const date = day === "undated" ? null : day + "T12:00:00";
   const previous = byDate ? days.findLast(d => d < day) : rounds[rounds.indexOf(round) - 1];
@@ -170,43 +190,49 @@ function Browser({ data, table }) {
             <Arrow label="Later matches" disabled={start + size >= season.length} onClick={() => change({start: start + size})} />
           </div> : <span className="mh-small">{games.length} {games.length === 1 ? "match" : "matches"}</span>}
         </div>
+        {failed.length > 0 && <div className="pred" role="status">
+          Couldn’t load predictions for {failed.length === 1 ? "gameweek" : "gameweeks"} {failed.join(", ")}.
+          <button className="retry" onClick={retry}>Retry</button>
+        </div>}
         {showOdds && <div className="mh-legend">
           <span><Sparkles size={17} aria-hidden />Genie chances · {tzLabel}</span>
           <span>Home · Draw · Away</span>
         </div>}
         {!games.length && <p className="mh-empty">No matches for this selection. Try another date or team.</p>}
-        {games.map((m, i) => {
-          const active = selected === i && (!mobile || !!view.open);
-          return <div className="mh-match" key={filterKey + "|" + m.home_team + "|" + m.away_team}>
-            {!byDate && m.day !== games[i-1]?.day && <div className="mh-date">
-              {longDay(m.kickoff)}
-              <span className={m === upcoming && byTeam ? "mh-upNext" : ""}>
-                {byTeam ? (m === upcoming ? "Next match" : "GW " + m.round) : m.finished ? "Results" : tzLabel}
-              </span>
-            </div>}
-            <div className="mh-row" data-active={active}>
-              <FixtureClub team={m.home_team} home />
-              <button className="mh-ko" aria-pressed={active} aria-expanded={mobile ? active : undefined}
-                onClick={e => selectFixture(e.currentTarget, i, active)}>
-                <span className="visually-hidden">{m.home_team} v {m.away_team}, </span>
-                <Score match={m} />{m.finished && <small>FT</small>}
-              </button>
-              <FixtureClub team={m.away_team} />
-              {predictions[i] && <span className="mh-split"><Chances prediction={predictions[i]} /></span>}
-              <ChevronRight size={18} aria-hidden />
-            </div>
-            {mobile && <div className="mh-inline" inert={!active}>
-              <div><ErrorBoundary label="match preview"><MatchPreview match={m} table={table} prediction={predictions[i]} /></ErrorBoundary></div>
-            </div>}
-          </div>;
-        })}
+        <div className="mh-fixtures" key={filterKey}>
+          {games.map((m, i) => {
+            const active = selected === i && (!mobile || !!view.open);
+            return <div className="mh-match" key={m.home_team + "|" + m.away_team}>
+              {!byDate && m.day !== games[i-1]?.day && <div className="mh-date">
+                {longDay(m.kickoff)}
+                <span className={m === upcoming && byTeam ? "mh-upNext" : ""}>
+                  {byTeam ? (m === upcoming ? "Next match" : "GW " + m.round) : m.finished ? "Results" : tzLabel}
+                </span>
+              </div>}
+              <div className="mh-row" data-active={active}>
+                <FixtureClub team={m.home_team} home />
+                <button className="mh-ko" aria-pressed={active} aria-expanded={mobile ? active : undefined}
+                  onClick={e => selectFixture(e.currentTarget, i, active)}>
+                  <span className="visually-hidden">{m.home_team} v {m.away_team}, </span>
+                  <Score match={m} />{m.finished && <small>FT</small>}
+                </button>
+                <FixtureClub team={m.away_team} />
+                {predictions[i] && <span className="mh-split"><Chances prediction={predictions[i]} /></span>}
+                <ChevronRight size={18} aria-hidden />
+              </div>
+              {mobile && <div className="mh-inline" inert={!active}>
+                <div><ErrorBoundary label="match preview"><MatchPreview match={m} table={table} prediction={predictions[i]} /></ErrorBoundary></div>
+              </div>}
+            </div>;
+          })}
+        </div>
       </section>
       <aside>
         {!mobile && games[selected] && <ErrorBoundary panel label="match preview" key={filterKey + "|" + selected}>
           <MatchPreview match={games[selected]} table={table} prediction={predictions[selected]} /></ErrorBoundary>}
         <details className="mh-box">
           <summary>How the Genie works <ChevronDown size={16} aria-hidden /></summary>
-          <p>The Genie estimates home win, draw and away win chances using past results, team form and Elo ratings. Green marks the most likely outcome. Rounded percentages may add up to 99% or 101%.</p>
+          <p>The Genie estimates home win, draw and away win chances using past results, team form and Elo ratings. Green marks the most likely outcome. The three percentages are rounded together to total 100%.</p>
         </details>
       </aside>
     </div>

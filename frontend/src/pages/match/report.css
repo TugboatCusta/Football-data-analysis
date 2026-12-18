@@ -118,18 +118,20 @@
   .rp-facts{gap:12px}
 }
 @media(prefers-reduced-motion:no-preference){
-  .rp-body,.rp-change,.rp-sort,.rp-group[open] .rp-metrics{animation:rp-in .24s var(--ease-out)}
+  .rp-body,.rp-change,.rp-sort{animation:rp-in .17s var(--ease-out)}
+  .upcoming .rp-body{animation:none}
   .rp-options button{transition:background-color .2s,color .2s,transform .15s var(--ease-out)}
   .rp-options button:active{transform:scale(.96)}
   .rp-group summary{transition:color .18s}
   .rp-group[open] summary{color:var(--accent)}
   @supports (interpolate-size:allow-keywords){
     .rp-group{interpolate-size:allow-keywords}
-    .rp-group::details-content{height:0;overflow:clip;transition:height .25s var(--ease-out),content-visibility .25s allow-discrete}
+    .rp-group::details-content{height:0;overflow:clip;transition:height .2s var(--ease-out),content-visibility .2s allow-discrete}
     .rp-group[open]::details-content{height:auto}
+    .rp-group:not([open])::details-content{transition-duration:.16s}
   }
-  .rp-body .mx-stat-bar i{animation:rp-grow .38s var(--ease-out);transform-origin:left}
+  .rp-body .mx-stat-bar i{animation:rp-grow .25s var(--ease-out);transform-origin:left}
   .rp-body .mx-stat-bar i:last-child{transform-origin:right}
-  @keyframes rp-in{from{opacity:.4;transform:translateY(5px)}}
+  @keyframes rp-in{from{opacity:.65;transform:translateY(3px)}}
   @keyframes rp-grow{from{transform:scaleX(0)}}
 }

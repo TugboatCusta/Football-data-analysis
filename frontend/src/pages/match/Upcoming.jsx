@@ -1,24 +1,20 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { onLink, playerUrl } from "../../helpers/nav.js";
 import { dayMonthYear } from "../../helpers/time.js";
+import { matchPhase, useNow } from "../../helpers/matchday.js";
 import { pairColours } from "../../helpers/clubColours.js";
+import { percentages } from "../../helpers/predictions.js";
 import { Club, FormStrip } from "./MatchParts.jsx";
 import { Options, Portrait, History } from "./Report.jsx";
 import Squads from "./Squads.jsx";
 import "./upcoming.css";
 
 export function Countdown({kickoff}) {
-  const [now,setNow]=useState(Date.now);
+  const now=useNow(true);
   const seconds=Math.ceil((Date.parse(kickoff)-now)/1000);
-  const running=seconds>0;
-  useEffect(()=>{
-    if (!running) return;
-    const timer=setInterval(()=>setNow(Date.now()), 1000);
-    return ()=>clearInterval(timer);
-  },[running]);
   if (!Number.isFinite(seconds)) return null;
-  if(seconds<=0) return <span className="up-clock">Awaiting result</span>;
+  if(seconds<=0) return <span className="up-clock">{matchPhase({kickoff},now)==="live"?"Live now":"Awaiting result"}</span>;
   const days=Math.floor(seconds/86400);
   const clock=[Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,seconds%60]
     .map(n=>String(n).padStart(2,"0")).join(":");
@@ -28,18 +24,18 @@ export function Countdown({kickoff}) {
 const teams=m=>[m.home,m.away];
 const fixed=n=>n==null?"—":Number(n).toFixed(2);
 const price=n=>n==null?"—":"£"+Number(n).toFixed(1)+"m";
-const pct=n=>Number((n*100).toFixed(1))+"%";
 
 function Forecast({m,full=false}) {
   const p=m.prediction;
   if(!p) return <p className="mx-muted">No forecast has been published for this fixture yet.</p>;
-  const outcomes=[["H",m.home.name,p.home_win],["D","Draw",p.draw],["A",m.away.name,p.away_win]];
+  const [home,draw,away]=percentages(p,1);
+  const outcomes=[["H",m.home.name,home],["D","Draw",draw],["A",m.away.name,away]];
   const sorted=[...outcomes].sort((a,b)=>b[2]-a[2]);
   const [key,name,chance]=sorted[0];
-  const gap=Number(((chance-sorted[1][2])*100).toFixed(1));
+  const gap=Number((chance-sorted[1][2]).toFixed(1));
   return <>
     <div className="up-outcomes">{outcomes.map(([id,label,n])=>
-      <div key={id} className={id===p.pick?"up-pick":""}><span>{label}</span><b>{pct(n)}</b></div>)}</div>
+      <div key={id} className={id===p.pick?"up-pick":""}><span>{label}</span><b>{n}%</b></div>)}</div>
     <div className="cbar" aria-hidden="true">{outcomes.map(([id,,n])=>
       <span key={id} style={{flexGrow:n}} className={id===p.pick?"on":""}/>)}</div>
     <p className="up-copy">{gap===0 ? "The two most likely outcomes are level." :

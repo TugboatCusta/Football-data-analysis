@@ -10,13 +10,12 @@ const show = (card, v) => (v == null ? "—"
   : `${card.decimals ? v.toFixed(card.decimals) : Math.round(v).toLocaleString("en-GB")}${card.unit}`);
 const initials = name => name.split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
 
-// a player's picture slot: their photo once one is added (public/players/<id>.webp), else initials on club colours
-function Face({ id, name, club }) {
-  const [missing, setMissing] = useState(false);
+// The leaders feed supplies names and clubs, so use initials without probing for missing files.
+function Face({ name, club }) {
   const [, bg, fg] = allClubs[club] ?? [null, "#262a30", "#f2f3f5"];
   return (
-    <span className="lg-face" style={missing ? { background: bg, color: readableInk(bg, fg) } : undefined} aria-hidden="true">
-      {missing ? initials(name) : <img src={`/players/${id}.webp`} alt="" width="36" height="36" loading="lazy" onError={() => setMissing(true)} />}
+    <span className="lg-face" style={{ background: bg, color: readableInk(bg, fg) }} aria-hidden="true">
+      {initials(name)}
     </span>
   );
 }
@@ -27,7 +26,7 @@ function Who({ kind, r }) {
   }
   return (
     <span className="lg-who">
-      <Face id={r.id} name={r.name} club={r.club} />
+      <Face name={r.name} club={r.club} />
       <span className="lg-who-t">
         <a className="nm" href={playerUrl(r.id)} onClick={onLink}>{r.name}</a>
         <small><ClubBadge team={r.club} />{r.club}</small>

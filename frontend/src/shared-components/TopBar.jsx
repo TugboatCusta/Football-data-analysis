@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Menu, Search, TrendingUp, X } from "lucide-react";
+import { Menu, Search, X } from "lucide-react";
 import { searchKey } from "../helpers/motion.js";
 import { onLink } from "../helpers/nav.js";
 
@@ -43,7 +43,7 @@ export default function TopBar({ onSearch, home }) {
   return (
     <header className={`bar${solid || !home ? " solid" : ""}${menuOpen ? " menu-open" : ""}`}>
       <a className="logo" href="/">
-        <i><TrendingUp size={16} strokeWidth={2.4} aria-hidden="true" /></i>FotGenie
+        <img src="/favicon.svg" alt="" width="28" height="28" />FotGenie
       </a>
       <button className="mini-search" onClick={onSearch} tabIndex={solid || !home ? 0 : -1} aria-hidden={!solid && home}>
         <Search size={16} aria-hidden="true" />Search teams and players<kbd>{searchKey}</kbd>

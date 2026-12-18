@@ -12,6 +12,7 @@ import FixturesPanel from "./FixturesPanel.jsx";
 import LeaguesPanel from "./LeaguesPanel.jsx";
 import TransferValuesPanel from "./TransferValuesPanel.jsx";
 import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
+import SearchBox from "../../shared-components/SearchBox.jsx";
 
 
 // home page: video background, banner with countdown and search, then the three columns of panels
@@ -26,7 +27,7 @@ export default function HomePage({ searchRef, hidden = false }) {
     Promise.all([
       getJson("/fixtures", abort.signal),
       getJson("/table", abort.signal),
-      getJson("/values?top=5&limit=3", abort.signal).catch(() => null),
+      getJson("/values?top=50&limit=50", abort.signal).catch(() => null),
     ])
       .then(([fixtures, table, values]) => {
         if (abort.signal.aborted) return;
@@ -43,13 +44,21 @@ export default function HomePage({ searchRef, hidden = false }) {
     return () => abort.abort();
   }, [attempt]);
 
-  // every player for the search box; loads on its own so the page never waits on it
+  // The club list is local. Fetch the player index only when search is used.
   const [players, setPlayers] = useState([]);
+  const [playerStatus, setPlayerStatus] = useState("idle");
   useEffect(() => {
+    if (playerStatus !== "loading") return;
     const abort = new AbortController();
-    getJson("/players", abort.signal).then(setPlayers).catch(() => {});
+    getJson("/players", abort.signal).then(data => {
+      if (abort.signal.aborted) return;
+      setPlayers(data);
+      setPlayerStatus("ready");
+    }).catch(() => {
+      if (!abort.signal.aborted) setPlayerStatus("error");
+    });
     return () => abort.abort();
-  }, []);
+  }, [playerStatus]);
 
   const retry = useCallback(() => { setState({ status: "loading" }); setAttempt(a => a + 1); }, []);
 
@@ -78,11 +87,13 @@ export default function HomePage({ searchRef, hidden = false }) {
         errorText={state.errorText}
         onRetry={retry}
         nextGw={nextGw}
-        opener={fixtures?.gameweeks[nextGw]?.[0]}
+        gameweeks={fixtures?.gameweeks}
+        dated={ready && Object.values(fixtures.gameweeks).some(week => week.some(m => !m.finished && m.kickoff))}
         complete={ready && Object.values(fixtures.gameweeks).every(week => week.every(m => m.finished))}
         table={table}
-        searchItems={searchItems}
-        searchRef={searchRef}
+        // The banner changes its sibling count as fixtures load. Keep the input mounted.
+        search={<SearchBox key="search" items={searchItems} inputRef={searchRef}
+          playerStatus={playerStatus} loadPlayers={() => setPlayerStatus("loading")} />}
       />
       <main className="hub" id={hidden ? undefined : "main"} aria-busy={state.status === "loading"}>
         <div className="col left">

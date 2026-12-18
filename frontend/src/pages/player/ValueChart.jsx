@@ -128,7 +128,7 @@ export default function ValueChart({ values: allValues, season, model: allModel 
       <div className="vc-plot" ref={box} onPointerMove={onMove} onPointerLeave={() => setHl(null)}>
         {w > 0 && (
           <svg width={w} height={H} role="img" tabIndex={0} onKeyDown={onKey} onBlur={() => setHl(null)}
-            aria-label={`Market value from ${monthYear(values[0].date)} to ${monthYear(last.date)}: peak ${euros(peak.value_eur)} in ${monthYear(peak.date)}, latest ${euros(last.value_eur)}.${model.length ? ` Model value ${euros(model.at(-1).value_eur)} on ${monthYear(model.at(-1).date)}.` : ""} Use the arrow keys to step through dates.`}>
+            aria-label={`Market value from ${monthYear(values[0].date)} to ${monthYear(last.date)}: peak ${euros(peak.value_eur)} in ${monthYear(peak.date)}, latest ${euros(last.value_eur)}.${model.length ? ` Performance value ${euros(model.at(-1).value_eur)} on ${monthYear(model.at(-1).date)}.` : ""} Use the arrow keys to step through dates.`}>
             {bandB > bandA && <rect className="vc-band" x="0" y={PAD.t} width="1" height={ih} style={{ transform: `translateX(${bandA}px) scaleX(${bandB - bandA})` }} />}
             {ticks.map(v => (
               <g key={v}>
@@ -158,7 +158,7 @@ export default function ValueChart({ values: allValues, season, model: allModel 
         {at && (
           <div className="vc-tip" role="status" style={{ left: Math.min(Math.max(ax, 80), w - 80), top: ay }}>
             <span className="vc-tip-row"><i className="vc-k-tm" />Transfermarkt <b>{tm ? euros(tm.value_eur) : "—"}</b></span>
-            {model.length > 0 && <span className="vc-tip-row"><i className="vc-k-model" />Model <b>{mv ? estimate(mv.value_eur) : "—"}</b></span>}
+            {model.length > 0 && <span className="vc-tip-row"><i className="vc-k-model" />Performance <b>{mv ? estimate(mv.value_eur) : "—"}</b></span>}
             {monthYear(at)}
           </div>
         )}
@@ -166,7 +166,7 @@ export default function ValueChart({ values: allValues, season, model: allModel 
       {model.length > 0 && (
         <p className="vc-legend">
           <span><i className="vc-k-tm" />Transfermarkt value</span>
-          <span><i className="vc-k-model" />Model value from this season's football (each point made before its date)</span>
+          <span><i className="vc-k-model" />Performance value, a rough guide from his football (each point made before its date)</span>
         </p>
       )}
     </div>

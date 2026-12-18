@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { EASE_OUT, reducedMotion } from "../../helpers/motion.js";
+import { EASE_OUT, skipMotion } from "../../helpers/motion.js";
 import { ChevronLeft, RotateCw } from "lucide-react";
 import { getJson } from "../../helpers/api.js";
 import { navigate, onBack } from "../../helpers/nav.js";
@@ -78,7 +78,7 @@ export default function LeaguePage() {
     if (res.status !== "ready") return;
     const from = previous.current;
     previous.current = { tab, view, stat };
-    if (reducedMotion()) return;
+    if (skipMotion()) return;
 
     const filter = tab === "table" && from.tab === tab;
     const index = key => TABS.findIndex(([id]) => id === key);
@@ -89,7 +89,7 @@ export default function LeaguePage() {
     const transition = target?.animate?.([
       { opacity: 0.45, translate: `${Math.sign(delta) * (filter ? 6 : 12)}px` },
       { opacity: 1, translate: "0px" },
-    ], { duration: filter ? 190 : 250, easing: EASE_OUT });
+    ], { duration: filter ? 160 : 180, easing: EASE_OUT });
     return () => transition?.cancel();
   }, [tab, view, stat, res.status]);
 

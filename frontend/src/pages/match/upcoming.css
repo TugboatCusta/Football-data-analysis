@@ -38,5 +38,5 @@
   .up-outcomes{font-size:12px;overflow-wrap:anywhere}
 }
 @media(prefers-reduced-motion:no-preference){
-  .upcoming .cbar{animation:rp-grow .38s var(--ease-out);transform-origin:left}
+  .upcoming .cbar{animation:rp-grow .25s var(--ease-out);transform-origin:left}
 }

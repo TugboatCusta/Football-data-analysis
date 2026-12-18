@@ -57,8 +57,9 @@ export function SquadTable({ squad, showForecast = false }) {
         );
       })}
       <p className="mx-muted sq-note">
-        {squad.season} stats from Fantasy Premier League. Values are each player's latest on Transfermarkt{newest && `, up to ${monthYear(newest)}`};
-        a dash means there's no value on record, often a new signing. Faded rows haven't played yet.
+        {squad.season} totals cover all clubs. Sportmonks supplies starts, minutes, goals and assists.
+        Fantasy Premier League supplies xG and points. Values are the latest on Transfermarkt{newest && `, up to ${monthYear(newest)}`}.
+        A dash means data is unavailable. Faded rows have no recorded minutes.
       </p>
     </>
   );

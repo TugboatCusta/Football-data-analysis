@@ -66,7 +66,7 @@ export default function ValueBreakdown({ v }) {
       <div className="pl-card-h"><h2 id="vb-h">How the Genie got its numbers</h2></div>
 
       <div className="vb-block">
-        <h3>The Genie's value: {estimate(v.performance_eur)}</h3>
+        <h3>Performance value: {estimate(v.performance_eur)}</h3>
         <p className="vb-intro">
           It starts from a typical Premier League player and adjusts for each part of his game this season. The effects multiply.
         </p>
@@ -77,9 +77,14 @@ export default function ValueBreakdown({ v }) {
               sub={p.part === "Position" ? positionNote(p) : p.top.length ? `Mainly ${p.top.join(", ")}` : ABOUT[p.part]} />
           ))}
           {small.length > 0 && <Row label="Smaller effects" sub={small.map(p => p.part === "Position" ? `Position (${p.top[0] ?? "—"})` : p.part).join(", ")} factor={smallFactor} scale={scale} />}
-          <Row label="Lined up with players priced like him" sub="So he's compared with players at his price level today" factor={b.adjust} scale={scale} />
+          <Row label="Lined up with players priced like him"
+            sub={b.calibrated
+              ? "Includes a correction for past errors among similarly priced players with similar minutes at this stage of the season"
+              : "So he's compared with players at his price level today"}
+            factor={b.adjust} scale={scale} />
         </ul>
-        <p className="vb-total"><span>The Genie's value</span><b>{estimate(v.performance_eur)}</b></p>
+        <p className="vb-total"><span>Performance value</span><b>{estimate(v.performance_eur)}</b></p>
+        <p className="vb-intro">A rough guide to what his football points to, not a price. Transfermarkt's next update usually moves only a small part of the way.</p>
       </div>
 
     </section>

@@ -3,10 +3,10 @@ import ClubBadge from "../../shared-components/ClubBadge.jsx";
 import { pairColours } from "../../helpers/clubColours.js";
 import { kickTime, longDay, shortDay, tzLabel } from "../../helpers/time.js";
 import { matchUrl, onLink, teamUrl } from "../../helpers/nav.js";
+import { percentages } from "../../helpers/predictions.js";
 
 // building blocks for the match page; each takes the /match response (m) or a piece of it
 
-const pct = p => `${Math.round(p * 100)}%`;
 const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th");
 const shortDate = d => shortDay(d + "T12:00:00");
 
@@ -35,6 +35,7 @@ export const TableLine = ({ t }) =>
 
 // the Genie's three chances with the bar; the most likely result is bright
 export function Chances({ p }) {
+  const display = percentages(p);
   const rows = [
     { key: "H", short: "Home", value: p.home_win },
     { key: "D", short: "Draw", value: p.draw },
@@ -46,7 +47,7 @@ export function Chances({ p }) {
         {rows.map(o => <span key={o.key} className={o.key === p.pick ? "on" : ""} style={{ flexGrow: o.value }} />)}
       </div>
       <dl>
-        {rows.map(o => <div key={o.key} className={o.key === p.pick ? "on" : ""}><dt>{o.short}</dt><dd>{pct(o.value)}</dd></div>)}
+        {rows.map((o, i) => <div key={o.key} className={o.key === p.pick ? "on" : ""}><dt>{o.short}</dt><dd>{display[i]}%</dd></div>)}
       </dl>
     </div>
   );

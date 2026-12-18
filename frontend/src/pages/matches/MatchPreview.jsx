@@ -1,8 +1,10 @@
+import { memo } from "react";
 import { ChevronRight, Sparkles } from "lucide-react";
 import { matchUrl, onLink, teamUrl } from "../../helpers/nav.js";
 import RecentForm from "../../shared-components/RecentForm.jsx";
 import { kickTime, shortDay, tzLabel } from "../../helpers/time.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
+import { percentages } from "../../helpers/predictions.js";
 
 export function Score({ match }) {
   return match.finished ? match.home_goals + " – " + match.away_goals : kickTime(match.kickoff);
@@ -17,10 +19,10 @@ export function Chances({ prediction, expanded }) {
   const bar = <span className="mh-segments" aria-hidden="true">
     {values.map((value, i) => <i key={labels[i]} className={i === best ? "mh-best" : ""} style={{flex: value}} />)}
   </span>;
-  const numbers = values.map((value, i) => (
+  const numbers = percentages(prediction).map((value, i) => (
     <span key={labels[i]} className={i === best ? "mh-green" : ""}>
       {!expanded && <span className="visually-hidden">{labels[i]} </span>}
-      {Math.round(value * 100)}%
+      {value}%
     </span>
   ));
   if (!expanded) return <><span className="mh-nums">{numbers}</span>{bar}</>;
@@ -39,7 +41,8 @@ function Club({ team, side }) {
   </a>;
 }
 
-export default function MatchPreview({ match, prediction, table }) {
+// Expanding one mobile row leaves the other fixtures' previews unchanged.
+export default memo(function MatchPreview({ match, prediction, table }) {
   const {home_team: home, away_team: away, finished} = match;
   const teams = [home, away];
   const forms = teams.map(team => table.find(row => row.team === team));
@@ -64,4 +67,4 @@ export default function MatchPreview({ match, prediction, table }) {
       Open match {finished ? "report" : "preview"}<ChevronRight size={18} aria-hidden />
     </a>
   </div>;
-}
+});

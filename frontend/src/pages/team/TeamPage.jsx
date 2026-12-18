@@ -210,12 +210,18 @@ function Profile({team}){
 
 export default function TeamPage(){
   const name=new URLSearchParams(location.search).get("name");
+  function switchClub(club){
+    const params=new URLSearchParams({name:club});
+    const tab=new URLSearchParams(location.search).get("tab");
+    if([...tabs,"Results"].some(t=>t.toLowerCase()===tab)) params.set("tab",tab);
+    navigate("/team?"+params);
+  }
   const returnUrl=name && (history.state?.homeReturn || history.state?.matchReturn);
   const back=returnUrl ? onBack : onLink;
   useEffect(()=>{document.title=(name||"Teams")+" · FotGenie";return ()=>{document.title="FotGenie · Premier League";};},[name]);
   return <><main id="main" className="mx-page tm-page">
     <div className="tm-tools"><a className="mx-back" href={returnUrl || (name?"/teams":"/")} onClick={back}><ChevronLeft size={16}/>{returnUrl?"Back":name?"Teams":"Home"}</a>
-      {name && <select aria-label="Switch club" value={name} onChange={e=>navigate(teamUrl(e.target.value))}>
+      {name && <select aria-label="Switch club" value={name} onChange={e=>switchClub(e.target.value)}>
         {[...new Set([name,...names])].sort().map(n=><option key={n}>{n}</option>)}</select>}</div>
     {name?<Profile team={name}/>:<Directory/>}
   </main><Footer/></>;

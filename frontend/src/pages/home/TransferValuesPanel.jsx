@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { estimate, euros, roundEstimate } from "../../helpers/api.js";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { estimate, euros, mixedSignal, roundEstimate } from "../../helpers/api.js";
 import { onLink, playerUrl } from "../../helpers/nav.js";
+import { dayMonthYear } from "../../helpers/time.js";
 import { useSlideTo } from "../../helpers/useSlideTo.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
 import ValueCard from "../player/ValueCard.jsx";
@@ -12,11 +14,7 @@ const change = (forecast, price) => {
   return pct === 0 ? "level" : `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`;
 };
 
-const LABEL = { above: "Undervalued", below: "Overvalued" };
-
-// the biggest gap between model value and price first
-const byGap = p => Math.abs(Math.log(p.performance_eur / p.price_eur));
-const SHOWN = 5;
+const SHOWN = 5, STARS_SHOWN = 3;
 const FILTERS = [["undervalued", "Undervalued"], ["overvalued", "Overvalued"]];
 
 function Filter({ value, onPick }) {
@@ -29,17 +27,26 @@ function Filter({ value, onPick }) {
   );
 }
 
-function Rows({ players, detail, onOpen, swap }) {
+// the date most listed prices share: said once above the lists, so a row only shows a date that differs
+function commonDate(players) {
+  const n = {};
+  for (const { price_date: d } of players) if (d) n[d] = (n[d] ?? 0) + 1;
+  return Object.keys(n).sort((a, b) => n[b] - n[a] || b.localeCompare(a))[0];
+}
+
+// swap is "" on first load, "swap" for a filter switch, "next" / "prev" for a page turn; start numbers the ranks
+function Rows({ players, pricesFrom, detail, onOpen, swap = "", start = 0 }) {
   return (
-    <ol className={swap ? "vals vals-swap" : "vals"}>
+    <ol className={swap ? `vals vals-swap vals-${swap}` : "vals"}>
       {players.map((p, i) => (
         <li key={p.id}>
           <button type="button" className="val val-btn" onClick={() => onOpen(p)} aria-haspopup="dialog">
-            <span className="rank">{i + 1}</span>
+            <span className="rank">{start + i + 1}</span>
             <span className="val-crest" aria-hidden="true"><ClubBadge team={p.club} /></span>
             <span className="who">
               <b>{p.name}</b>
-              <span className="val-club">{p.club} · {p.age != null ? Math.floor(p.age) : "—"}</span>
+              <span className="val-club">{p.club} · {p.age != null ? Math.floor(p.age) : "—"}{p.minutes < 900 && ` · Only ${p.minutes} mins`}</span>
+              {p.price_date && p.price_date !== pricesFrom && <span className="val-club">Price from {dayMonthYear(p.price_date)}</span>}
             </span>
             {detail(p)}
           </button>
@@ -49,11 +56,47 @@ function Rows({ players, detail, onOpen, swap }) {
   );
 }
 
-// Transfermarkt price → model value, with the label
+// keeps a paged list as tall as its tallest page so far, so the arrows below don't jump up under the pointer on a
+// short last page; starts over when reset changes (a new filter) or the window is resized
+function useSteadyHeight(reset) {
+  const box = useRef(null), tallest = useRef(0);
+  useLayoutEffect(() => {
+    const clear = () => { tallest.current = 0; if (box.current) box.current.style.minHeight = ""; };
+    clear();
+    addEventListener("resize", clear);
+    return () => removeEventListener("resize", clear);
+  }, [reset]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.minHeight = "";
+    tallest.current = Math.max(tallest.current, el.offsetHeight);
+    el.style.minHeight = `${tallest.current}px`;
+  });
+  return box;
+}
+
+// "6–10 of 28" with arrows; hidden when everything fits on one page. aria-disabled keeps focus on the arrow at
+// either end, where a disabled button would drop it.
+function Pager({ page, size, total, label, onPage }) {
+  const pages = Math.ceil(total / size);
+  if (pages <= 1) return null;
+  const turn = (to, dir) => { if (to >= 0 && to < pages) onPage(to, dir); };
+  return (
+    <div className="val-pager" role="group" aria-label={`${label} pages`}>
+      <span className="val-pager-n" aria-live="polite">{page * size + 1}–{Math.min(total, (page + 1) * size)} of {total}</span>
+      <button type="button" aria-label="Previous page" aria-disabled={page === 0} onClick={() => turn(page - 1, "prev")}><ChevronLeft size={18} aria-hidden="true" /></button>
+      <button type="button" aria-label="Next page" aria-disabled={page === pages - 1} onClick={() => turn(page + 1, "next")}><ChevronRight size={18} aria-hidden="true" /></button>
+    </div>
+  );
+}
+
+// market price to the likely next price; the performance value behind the label is in the popup
 const compare = p => (
   <span className="eur">
-    <span className={`val-tag ${p.performance_label === "above" ? "up" : "down"}`}>{LABEL[p.performance_label]}</span>
-    <span className="val-pair">{euros(p.price_eur)} <span aria-label="to">→</span> <b>{estimate(p.performance_eur)}</b></span>
+    <span className="val-pair">{euros(p.price_eur)} <span aria-hidden="true">→</span><span className="visually-hidden">market price, </span> <b>{estimate(p.forecast_eur)}</b></span>
+    <small>likely next price</small>
+    {mixedSignal(p) && <span className="val-tag">Mixed signal</span>}
   </span>
 );
 
@@ -61,7 +104,7 @@ const forecast = p => (
   <span className="eur">{euros(p.price_eur)}<small className="up">Next {estimate(p.forecast_eur)} · {change(p.forecast_eur, p.price_eur)}</small></span>
 );
 
-// Transfermarkt prices against the model's value from this season's football (gated labels), and the rising stars.
+// Undervalued and overvalued players (gated labels) with their likely next price, and the rising stars.
 // A row opens a popup with the player's full value outlook. values is the /values response.
 export default function TransferValuesPanel({ values }) {
   const dialog = useRef(null);
@@ -73,22 +116,37 @@ export default function TransferValuesPanel({ values }) {
     dialog.current.querySelector(".vdlg-close")?.focus();
   }, [open]);
   const [filter, setFilter] = useState("undervalued");
-  // the list animates only on a switch, not on first load (the column already rises in)
-  const [switched, setSwitched] = useState(false);
-  const labelled = [...(values[filter] ?? [])].sort((a, b) => byGap(b) - byGap(a)).slice(0, SHOWN);
+  // the lists animate only on a switch or page turn, not on first load (the column already rises in)
+  const [move, setMove] = useState({ labelled: "", stars: "" });
+  const [page, setPage] = useState({ labelled: 0, stars: 0 });
+  const all = values[filter] ?? [];
+  const pricesFrom = commonDate([...(values.undervalued ?? []), ...(values.overvalued ?? []), ...values.rising_stars]);
+  const labelled = all.slice(page.labelled * SHOWN, (page.labelled + 1) * SHOWN);
+  const stars = values.rising_stars.slice(page.stars * STARS_SHOWN, (page.stars + 1) * STARS_SHOWN);
+  const labelledBox = useSteadyHeight(filter), starsBox = useSteadyHeight(null);
+  const turn = list => (to, dir) => { setPage(p => ({ ...p, [list]: to })); setMove(m => ({ ...m, [list]: dir })); };
 
   return (
     <section className="panel" aria-labelledby="tv-h">
       <div className="panel-h"><h2 id="tv-h">Transfer value</h2><ValueInfo asOf={values.as_of} /></div>
-      <Filter value={filter} onPick={k => { setFilter(k); setSwitched(true); }} />
-      {labelled.length ? <Rows key={filter} swap={switched} players={labelled} detail={compare} onOpen={setOpen} /> : <p className="val-none">No player stands out right now.</p>}
+      {pricesFrom && <p className="val-date">Transfermarkt prices from {dayMonthYear(pricesFrom)}</p>}
+      <Filter value={filter} onPick={k => { setFilter(k); setPage(p => ({ ...p, labelled: 0 })); setMove(m => ({ ...m, labelled: "swap" })); }} />
+      <div className="val-page" ref={labelledBox}>
+        {labelled.length
+          ? <Rows key={`${filter}-${page.labelled}`} swap={move.labelled} start={page.labelled * SHOWN} players={labelled} pricesFrom={pricesFrom} detail={compare} onOpen={setOpen} />
+          : <p className="val-none">No player stands out right now.</p>}
+      </div>
+      <Pager page={page.labelled} size={SHOWN} total={all.length} label={filter === "undervalued" ? "Undervalued" : "Overvalued"} onPage={turn("labelled")} />
       <div className="val-sub">
         <h3>Rising stars</h3>
-        <p>23 or under with 900+ minutes, forecast to rise at Transfermarkt's next update.</p>
+        <p>23 or under with 900+ minutes, forecast to rise at Transfermarkt’s next update.</p>
       </div>
-      {values.rising_stars.length
-        ? <Rows players={values.rising_stars} detail={forecast} onOpen={setOpen} />
-        : <p className="val-none">No young player qualifies right now.</p>}
+      <div className="val-page" ref={starsBox}>
+        {stars.length
+          ? <Rows key={page.stars} swap={move.stars} start={page.stars * STARS_SHOWN} players={stars} pricesFrom={pricesFrom} detail={forecast} onOpen={setOpen} />
+          : <p className="val-none">No young player qualifies right now.</p>}
+      </div>
+      <Pager page={page.stars} size={STARS_SHOWN} total={values.rising_stars.length} label="Rising stars" onPage={turn("stars")} />
 
       {/* native modal: focus is trapped and Escape closes it; a click on the backdrop closes it too */}
       <dialog ref={dialog} className="vdlg" aria-labelledby="vdlg-h" onClose={() => setOpen(null)}

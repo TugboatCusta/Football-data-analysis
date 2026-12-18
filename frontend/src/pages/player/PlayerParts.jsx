@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useSlideTo } from "../../helpers/useSlideTo.js";
-import { EASE_IN_OUT, EASE_OUT, reducedMotion } from "../../helpers/motion.js";
+import useExpandableTable from "../../helpers/useExpandableTable.js";
 import { ArrowDown } from "lucide-react";
 import { allClubs } from "../../data/clubs.js";
 import { euros } from "../../helpers/api.js";
@@ -262,35 +262,9 @@ export function Percentiles({ s }) {
 
 // "Show all" grows the table's height while the new rows fade in with a light stagger; closing reverses it
 export function MatchLog({ s }) {
-  const [all, setAll] = useState(false);
-  const box = useRef(null), grownFrom = useRef(null);
-  const rows = all ? s.matches : s.matches.slice(0, 10);
-
-  // after "Show all" renders the extra rows, animate from the old height (or rows) to the new
-  useLayoutEffect(() => {
-    const el = box.current, start = grownFrom.current;
-    grownFrom.current = null;
-    if (!el) return;
-    el.getAnimations().forEach(a => a.cancel()); // a finished collapse hands over to the shorter table
-    if (start == null) return;
-    const extra = [...el.querySelectorAll("tbody tr")].slice(10);
-    if (reducedMotion()) { extra.forEach(tr => tr.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 })); return; }
-    extra.forEach((tr, n) => tr.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }],
-      { duration: 220, delay: Math.min(n, 8) * 18, easing: EASE_OUT, fill: "backwards" }));
-    el.animate([{ height: `${start}px`, overflow: "hidden" }, { height: `${el.offsetHeight}px`, overflow: "hidden" }], { duration: 260, easing: EASE_IN_OUT });
-  }, [all]);
-
-  // closing animates while the rows are still there, then drops them
-  const toggle = () => {
-    const el = box.current;
-    if (!all) { grownFrom.current = el.offsetHeight; setAll(true); return; }
-    const extra = [...el.querySelectorAll("tbody tr")].slice(10);
-    const target = extra[0].getBoundingClientRect().top - el.getBoundingClientRect().top;
-    if (reducedMotion()) { setAll(false); return; }
-    const done = extra.map(tr => tr.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease", fill: "forwards" }).finished);
-    done.push(el.animate([{ height: `${el.offsetHeight}px`, overflow: "hidden" }, { height: `${target}px`, overflow: "hidden" }], { duration: 220, easing: EASE_IN_OUT, fill: "forwards" }).finished);
-    Promise.all(done).then(() => setAll(false), () => setAll(false));
-  };
+  const limit = 10;
+  const { wrap: box, expanded: all, rowsOpen, toggle } = useExpandableTable(limit);
+  const rows = rowsOpen ? s.matches : s.matches.slice(0, limit);
 
   if (!s.matches.length) return <p className="mx-muted">No Premier League minutes in {s.season}.</p>;
   return (

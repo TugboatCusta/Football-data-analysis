@@ -12,3 +12,8 @@ export const euros = value => eur.format(value).toLowerCase();
 // model estimates are typically ~8% off, so show them no finer than that: €205m, not €205.4m
 export const roundEstimate = value => (value >= 1e7 ? Math.round(value / 1e6) * 1e6 : Math.round(value / 1e5) * 1e5);
 export const estimate = value => euros(roundEstimate(value));
+
+// a labelled player whose next-price forecast points the other way from his label
+export const mixedSignal = v => v.forecast_eur != null && v.price_eur != null && (
+  (v.performance_label === "above" && v.forecast_eur < v.price_eur) ||
+  (v.performance_label === "below" && v.forecast_eur > v.price_eur));

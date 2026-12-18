@@ -3,23 +3,21 @@ import { Pause, Play } from "lucide-react";
 
 const SOURCES = ["/videos/clip1.mp4", "/videos/clip2.mp4", "/videos/clip3.mp4"];
 const FADE = 1.6; // seconds of crossfade, matches the CSS
-const AHEAD = 8;  // seconds before a clip ends that the next one starts loading
+const AHEAD = 4;  // allow time to buffer before the crossfade
 
 // two stacked players crossfade from one clip to the next, fixed behind the whole page
 export default function BackgroundVideo() {
-  const box = useRef(null);
   const dim = useRef(null);
   const a = useRef(null);
   const b = useRef(null);
-  const [hasVideo, setHasVideo] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const pausedRef = useRef(false);
+  const [paused, setPaused] = useState(() => !!navigator.connection?.saveData);
+  const pausedRef = useRef(paused);
   const refresh = useRef(null);
 
   useEffect(() => {
     const players = [a.current, b.current];
     let active = 0, idx = -1, fading = false, queued = false, stopped = false, fadeTimer;
-    let hidden = false, started = false;
+    let hidden = false, started = false, requested = false;
 
     // loads the next clip that exists into a player
     const loadNext = (player, tries = 0) => new Promise((ok, fail) => {
@@ -27,21 +25,35 @@ export default function BackgroundVideo() {
       idx = (idx + 1) % SOURCES.length;
       player.onloadeddata = () => { player.onerror = null; ok(); };
       player.onerror = () => loadNext(player, tries + 1).then(ok, fail);
+      player.preload = "auto";
       player.src = SOURCES[idx];
       player.load();
     });
 
-    // plays only while the video can be seen; the fallback drift follows the same rule
+    // Leave both players without a source until motion is allowed and visible.
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const isStill = () => stopped || hidden || document.hidden || motion.matches || pausedRef.current;
     const sync = () => {
       if (stopped) return;
       const still = isStill();
-      box.current.classList.toggle("still", still);
+      if (!still && !requested) {
+        requested = true;
+        loadNext(players[0]).then(() => {
+          if (stopped) return;
+          started = true;
+          sync();
+        }).catch(() => {});
+        return;
+      }
       if (!started) return;
       if (still) players.forEach(p => p.pause());
       else if (players[active].ended && players[1-active].readyState >= 2) crossfade();
-      else players[active].play().catch(() => {});
+      else {
+        const current = players[active];
+        current.play().then(() => {
+          if (!isStill() && current === players[active]) current.classList.add("on");
+        }).catch(() => {});
+      }
     };
 
     // starts the waiting player, fades it in and fades the old one out
@@ -82,15 +94,6 @@ export default function BackgroundVideo() {
     onScroll();
     sync();
 
-    loadNext(players[0]).then(() => {
-      if (stopped) return;
-      setHasVideo(true);
-      players[0].classList.add("on");
-      started = true;
-      // with reduced motion the first frame stays as a still image
-      sync();
-    }).catch(() => {});
-
     return () => {
       stopped = true;
       refresh.current = null;
@@ -104,6 +107,7 @@ export default function BackgroundVideo() {
         p.onloadeddata = p.onerror = null;
         p.pause();
         p.removeAttribute("src");
+        p.load();
         p.classList.remove("on");
       });
     };
@@ -111,9 +115,9 @@ export default function BackgroundVideo() {
 
   return (
     <>
-    <div ref={box} className={`backdrop${hasVideo ? " has-video" : ""}`} aria-hidden="true">
+    <div className="backdrop" aria-hidden="true">
       <div className="footage" />
-      <video ref={a} className="clip" muted playsInline preload="auto" />
+      <video ref={a} className="clip" muted playsInline preload="none" />
       <video ref={b} className="clip" muted playsInline preload="none" />
       <div className="shade" />
       <div className="dim" ref={dim} />

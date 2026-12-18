@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChartLine, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { dayKey, kickTime, longDay, shortDay, tzLabel } from "../../helpers/time.js";
-import { EASE_OUT, reducedMotion } from "../../helpers/motion.js";
-import { getJson } from "../../helpers/api.js";
+import { matchPhase, useNow } from "../../helpers/matchday.js";
+import { EASE_OUT, skipMotion } from "../../helpers/motion.js";
+import usePredictions from "../../helpers/usePredictions.js";
 import { matchUrl, onLink } from "../../helpers/nav.js";
 import FixtureTeam from "./FixtureTeam.jsx";
 import FixturePrediction from "./FixturePrediction.jsx";
@@ -25,12 +26,16 @@ const gwFromUrl = (gameweeks, nextGw) => {
   return gameweeks[n] ? n : nextGw;
 };
 
+// shown under the time once a match has kicked off
+const NOTES = { live: "Live", waiting: "Awaiting result" };
+
 // one gameweek at a time, with arrows back through past results and on to future fixtures
 export default function FixturesPanel({ gameweeks, nextGw }) {
   const [gw, setGw] = useState(() => gwFromUrl(gameweeks, nextGw));
-  // the Genie's chances, fetched a gameweek at a time and kept; null means none for that week
-  const [chancesByGw, setChancesByGw] = useState({});
-  const asked = useRef(new Set()); // gameweeks already requested, so each is fetched once
+  // Prefetch the following round for the forward arrow.
+  const rounds = [gw, gw + 1].filter(n => gameweeks[n]?.some(m => !m.finished));
+  const { cache: chancesByGw, retry } = usePredictions(rounds);
+  const now = useNow(false);
   const list = useRef(null);
   const body = useRef(null);
   const heading = useRef(null);
@@ -40,7 +45,7 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
   const go = (n, dir) => {
     if (!gameweeks[n] || n === gw) return;
     // read the height now, mid-animation if a previous swap is still running
-    if (!reducedMotion()) move.current = { s: dir === "right" ? 1 : -1, h0: body.current.offsetHeight };
+    move.current = skipMotion() ? null : { s: dir === "right" ? 1 : -1, h0: body.current.offsetHeight };
     setGw(n);
   };
 
@@ -51,21 +56,9 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
     move.current = null;
     list.current.getAnimations().forEach(a => a.cancel());
     body.current.getAnimations().forEach(a => a.cancel());
-    list.current.animate([{ opacity: 0, transform: `translateX(${m.s * 12}px)` }, { opacity: 1, transform: "none" }], { duration: 220, easing: EASE_OUT });
-    body.current.animate([{ height: `${m.h0}px` }, { height: `${body.current.offsetHeight}px` }], { duration: 220, easing: EASE_OUT });
+    list.current.animate([{ opacity: 0, transform: `translateX(${m.s * 8}px)` }, { opacity: 1, transform: "none" }], { duration: 180, easing: EASE_OUT });
+    body.current.animate([{ height: `${m.h0}px` }, { height: `${body.current.offsetHeight}px` }], { duration: 180, easing: EASE_OUT });
   }, [gw]);
-
-  // load the Genie's chances for this gameweek and the next, so moving forward finds them ready;
-  // a week with nothing left to play needs none, and a failed load just shows the fixtures without them
-  useEffect(() => {
-    [gw, gw + 1].forEach(n => {
-      if (!gameweeks[n]?.some(m => !m.finished) || asked.current.has(n)) return;
-      asked.current.add(n);
-      getJson(`/predictions?gameweek=${n}`)
-        .then(data => setChancesByGw(c => ({ ...c, [n]: data })))
-        .catch(() => setChancesByGw(c => ({ ...c, [n]: null })));
-    });
-  }, [gw, gameweeks]);
 
   // keep the address in step so a past gameweek can be linked
   useEffect(() => {
@@ -128,7 +121,7 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
             <div key={key}>
               <h3 className="day">{longDay(ds[0].kickoff)}</h3>
               {ds.map(m => chanceFor(m) ? (
-                <FixturePrediction key={m.home_team + m.away_team} m={m} p={chanceFor(m)} time={kickTime(m.kickoff)} />
+                <FixturePrediction key={m.home_team + m.away_team} m={m} p={chanceFor(m)} time={kickTime(m.kickoff)} note={NOTES[matchPhase(m, now)]} />
               ) : (
                 <div className="fx fx-exp" key={m.home_team + m.away_team}>
                   <span className="h">
@@ -137,8 +130,9 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
                   </span>
                   {/* the score only shows once the match is finished; until then the kick-off time */}
                   <a className={`mid fx-time${m.finished ? " score" : ""}`} href={matchUrl(m.home_team, m.away_team)} onClick={onLink}
-                    aria-label={`Match page, ${m.home_team} ${m.finished ? `${m.home_goals}, ${m.away_team} ${m.away_goals}` : `v ${m.away_team}`}`}>
+                    aria-label={`Match page, ${m.home_team} ${m.finished ? `${m.home_goals}, ${m.away_team} ${m.away_goals}` : `v ${m.away_team}${NOTES[matchPhase(m, now)] ? `, ${NOTES[matchPhase(m, now)]}` : ""}`}`}>
                     {m.finished ? `${m.home_goals}–${m.away_goals}` : kickTime(m.kickoff)}
+                    {NOTES[matchPhase(m, now)] && <small className="fx-note">{NOTES[matchPhase(m, now)]}</small>}
                   </a>
                   <span className="a">
                     <FixtureTeam team={m.away_team} />
@@ -152,7 +146,9 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
       </div>
       {!played && !anyChances && (
         <div className="pred" role="status"><ChartLine size={18} aria-hidden="true" />
-          {predictions === undefined ? "Loading predictions…" : "Predictions are unavailable for this gameweek."}
+          {predictions === undefined ? "Loading predictions…" : predictions === null
+            ? <>Couldn’t load predictions. <button className="retry" onClick={retry}>Retry</button></>
+            : "No predictions published for this gameweek."}
         </div>
       )}
     </section>

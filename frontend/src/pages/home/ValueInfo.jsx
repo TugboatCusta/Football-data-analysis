@@ -26,9 +26,9 @@ export default function ValueInfo({ asOf }) {
         <Info size={16} strokeWidth={2.2} aria-hidden="true" />
       </button>
       <span className="genie-pop" id={id} role="region" aria-label="About the Genie's picks" hidden={!open}>
-        <strong>The Genie's picks</strong> compare each player's Transfermarkt value with the Genie's own value, worked out from this season's football against players priced alike.
-        <span className="genie-scale">A player is listed only with 450+ minutes, and only when the Genie's whole likely range sits above his price (undervalued) or below it (overvalued).</span>
-        <span className="genie-scale">In past seasons, an undervalued player's price rose at the next update 70% of the time, against 35% for similar players.{asOf ? ` As of ${dayMonthYear(asOf)}.` : ""}</span>
+        <strong>The Genie's picks</strong> compare each player's Transfermarkt price with his performance value: what his current form, age and club strength point to. Player profiles may show a newer price.
+        <span className="genie-scale">A player is listed only with 450+ minutes, and only when the whole likely range of his performance value sits above his price (undervalued) or below it (overvalued). Players whose price sits furthest outside that range rank first.</span>
+        <span className="genie-scale"><strong>Likely next price</strong> is the Genie's forecast for Transfermarkt's next update. Prices move slowly, so it's often close to today's. <strong>Mixed signal</strong> means the forecast doesn't back up the label. Select a player to see his performance value.{asOf ? ` Model run for ${dayMonthYear(asOf)}.` : ""}</span>
       </span>
     </span>
   );

@@ -27,41 +27,27 @@ function useApi(path) {
   return [answer?.key === key ? answer : { status: "loading", data: answer?.data }, () => setAttempt(a => a + 1)];
 }
 
-// every season of one player, loaded once and kept: the picked season first, then the others in the background,
-// so switching tabs swaps the page in the same frame instead of waiting on the API
-function useSeasons(id, seasons, season) {
+// Fetch the selected season only. The player page is keyed by ID, so the
+// cache lives for one profile and switching back to a loaded season is instant.
+function useSeasons(id, season) {
   const [cache, setCache] = useState({});
-  const [attempt, setAttempt] = useState(0);
-  // seasons already loaded; a ref so a new pick restarts the loop without refetching them
-  const loaded = useRef(new Set());
-  const list = seasons.join(",");
+  const [failed, setFailed] = useState(null);
+  const [last, setLast] = useState(null);
+  const current = cache[season];
   useEffect(() => {
-    if (!season) return;
+    if (!season || current || failed === season) return;
     const abort = new AbortController();
-    const order = [season, ...list.split(",").filter(x => x && x !== season)];
-    (async () => {
-      for (const one of order) {
-        if (abort.signal.aborted) return;
-        if (loaded.current.has(one)) continue;
-        try {
-          const data = await getJson(`/player/season?id=${encodeURIComponent(id)}&season=${one}`, abort.signal);
-          loaded.current.add(one);
-          setCache(c => ({ ...c, [one]: { status: "ready", data } }));
-        } catch {
-          if (abort.signal.aborted) return;
-          // only the season on screen reports a failure; a background miss is retried when picked
-          if (one === season) setCache(c => ({ ...c, [one]: { status: "error" } }));
-          if (one === season) return;
-        }
-      }
-    })();
+    getJson(`/player/season?${new URLSearchParams({ id, season })}`, abort.signal)
+      .then(data => {
+        if (!abort.signal.aborted) setCache(c => ({ ...c, [season]: data }));
+      })
+      .catch(() => { if (!abort.signal.aborted) setFailed(season); });
     return () => abort.abort();
-  }, [id, list, season, attempt]);
-  // the last season that was on screen, so a slow first load keeps showing it (dimmed) instead of blanking
-  const [shown, setShown] = useState(season);
-  if (cache[season]?.status === "ready" && shown !== season) setShown(season);
-  const retry = () => { setCache(c => ({ ...c, [season]: undefined })); setAttempt(a => a + 1); };
-  return [cache[season] ?? { status: "loading", data: cache[shown]?.data }, retry];
+  }, [id, season, current, failed]);
+  // Retain the last visible season while a different tab loads.
+  if (current && current !== last) setLast(current);
+  const status = current ? "ready" : failed === season ? "error" : "loading";
+  return [{ status, data: current ?? last }, () => setFailed(null)];
 }
 
 function Problem({ text, onRetry }) {
@@ -82,7 +68,7 @@ export default function PlayerPage() {
   const seasons = p ? [...new Set(p.seasons.map(r => r.season))] : [];
   const [picked, setPicked] = useState(q.get("season"));
   const season = seasons.includes(picked) ? picked : seasons[0];
-  const [detail, retryDetail] = useSeasons(id, seasons, season);
+  const [detail, retryDetail] = useSeasons(id, season);
   const s = detail.status === "error" ? null : detail.data;
   const stale = detail.status === "loading" && s != null;
 
@@ -156,7 +142,7 @@ export default function PlayerPage() {
               {/* under the season's stats, not below the whole grid, so a short stats panel (goalkeepers) leaves no gap */}
               <section className="mx-panel pl-card pl-matches">
                 <div className="pl-card-h"><h2>Matches</h2></div>
-                {s ? <ErrorBoundary label="match list" resetKey={season}><MatchLog s={s} /></ErrorBoundary> : <div className="pl-wait" aria-hidden="true"><span className="sk" /><span className="sk" /></div>}
+                {s ? <ErrorBoundary label="match list" resetKey={season}><MatchLog key={season} s={s} /></ErrorBoundary> : <div className="pl-wait" aria-hidden="true"><span className="sk" /><span className="sk" /></div>}
               </section>
             </div>
 

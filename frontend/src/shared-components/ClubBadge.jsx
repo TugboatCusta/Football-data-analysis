@@ -2,19 +2,21 @@ import { useState } from "react";
 import { allClubs, logoUrl } from "../data/clubs.js";
 import { readableInk } from "../helpers/clubColours.js";
 
-// club logo, or a colour badge with the club code when the logo file is missing
+// The largest crest is 82 CSS pixels. Use the 256px WebP for high-density
+// screens and fall back to the original PNG for clubs without a web version.
 export default function ClubBadge({ team }) {
-  const [missing, setMissing] = useState(false);
+  const [failed, setFailed] = useState([]);
   const club = allClubs[team];
   if (!club) return null;
   const [code, bg, fg] = club;
 
-  if (missing) {
+  const src = [`/logos/web/${code}.webp`, logoUrl(code)].find(url => !failed.includes(url));
+  if (!src) {
     return <span className="chip" style={{ background: bg, color: readableInk(bg, fg) }} aria-hidden="true">{code}</span>;
   }
   return (
     <span className="chip crest" aria-hidden="true">
-      <img src={logoUrl(code)} alt="" width="24" height="24" loading="lazy" onError={() => setMissing(true)} />
+      <img src={src} alt="" width="24" height="24" loading="lazy" decoding="async" onError={() => setFailed(prev => [...prev, src])} />
     </span>
   );
 }
