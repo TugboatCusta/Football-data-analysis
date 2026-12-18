@@ -1,0 +1,36 @@
+name: fotgenie-demo
+services:
+  database:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: website
+      POSTGRES_PASSWORD: local-demo-admin
+    volumes:
+      - website-prices-v2:/var/lib/postgresql
+      - type: bind
+        source: ./snapshot/website.dump
+        target: /website.dump
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./docker/init.sh:/docker-entrypoint-initdb.d/10-restore.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=local-reader psql -h 127.0.0.1 -U viewer -d website -c 'SELECT 1 FROM matches, raw_tm_valuations LIMIT 1' >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  web:
+    build: .
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      PGHOST: database
+      PGPORT: "5432"
+      PGDATABASE: website
+      PGUSER: viewer
+      PGPASSWORD: local-reader
+    ports:
+      - "127.0.0.1:8080:8080"
+volumes:
+  website-prices-v2:
