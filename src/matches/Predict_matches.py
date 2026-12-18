@@ -1,5 +1,5 @@
 # Predict home/draw/away chances for every unplayed fixture in season_schedule and save them to match_predictions.
-# Model: the random forest picked in notebooks/02_match_predictor.ipynb (12 diff_ form columns + diff_elo, depth 5, leaf 5),
+# Model: the random forest picked by season-by-season testing (12 diff_ form columns + diff_elo, depth 5, leaf 5),
 # retrained on every finished match each run.
 # Form features come from the same code as Form_and_features.py; each fixture is treated as the team's next game.
 # Elo is each team's rating after its latest match.
@@ -23,13 +23,15 @@ import Form_and_features as ff  # noqa: E402
 MODEL_NAME = "random_forest_elo_v1"
 FEATURES = [f"diff_{c}" for c in ff.NAMES.values()] + ["diff_elo"]
 DEPTH, LEAF = 5, 5
+FOREST = dict(n_estimators=500, max_depth=DEPTH, min_samples_leaf=LEAF,
+              max_features="sqrt", random_state=0, n_jobs=-1)
 LABELS = ["H", "D", "A"]
 
 
 def load(eng):
     m = pd.read_sql("SELECT * FROM matches ORDER BY match_date, match_id", eng)
     m["match_date"] = pd.to_datetime(m["match_date"])
-    form = pd.read_sql("SELECT * FROM form_features", eng)
+    form = pd.read_sql("SELECT * FROM form_features ORDER BY match_date, match_id", eng)
     elo = pd.read_sql("SELECT * FROM elo_ratings ORDER BY match_date, match_id", eng)
     form["match_date"] = pd.to_datetime(form["match_date"])
     elo["match_date"] = pd.to_datetime(elo["match_date"])
@@ -128,8 +130,7 @@ def current_elo(elo):
 
 def train(form, elo):
     data = form[form["has_enough_history"].astype(bool)].merge(elo[["match_id", "diff_elo"]], on="match_id")
-    model = RandomForestClassifier(n_estimators=500, max_depth=DEPTH, min_samples_leaf=LEAF,
-                                   max_features="sqrt", random_state=0, n_jobs=-1)
+    model = RandomForestClassifier(**FOREST)
     model.fit(data[FEATURES], data["result"])
     return model, data
 
@@ -156,7 +157,10 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="predict and print without writing to the database")
     args = parser.parse_args()
 
-    eng = ff.engine()
+    run(ff.engine(), args.dry_run)
+
+
+def run(eng, dry_run=False):
     m, form, elo, sched = load(eng)
     todo = upcoming_fixtures(m, sched)
     if todo.empty:
@@ -205,7 +209,7 @@ def main():
           .to_string(index=False))
     print("\nPredicted results across all unplayed fixtures:", out["predicted_result"].value_counts().to_dict())
 
-    if not args.dry_run:
+    if not dry_run:
         with eng.begin() as conn:
             out.to_sql("match_predictions", conn, if_exists="append", index=False)
             # the API reads the latest run, so keep that lookup fast as runs pile up

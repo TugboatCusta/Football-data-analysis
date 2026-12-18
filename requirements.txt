@@ -11,3 +11,6 @@ fastapi
 uvicorn[standard]
 scikit-learn
 catboost
+numpy
+httpx
+pytest

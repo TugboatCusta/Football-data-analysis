@@ -3,16 +3,15 @@
 # Re-running replaces the table. --dry-run builds and checks without writing.
 
 import argparse
-import os
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from dotenv import load_dotenv
-from sqlalchemy import create_engine
-from sqlalchemy.engine import URL
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
+if __package__:
+    from .match_db import engine
+else:  # Direct execution by scripts.refresh
+    from match_db import engine
+
 
 FORM_WINDOW = 5
 LONG_WINDOW = 38
@@ -42,17 +41,6 @@ FORM_STATS = ["pts", "gf", "ga", "gd", "sotf", "sota"]
 VENUE_STATS = ["pts", "gf", "ga"]
 LONG_STATS = ["pts", "gd"]
 
-
-def engine():
-    load_dotenv(PROJECT_DIR / ".env")
-    return create_engine(URL.create(
-        "postgresql+psycopg",
-        username=os.getenv("PGUSER", "postgres"),
-        password=os.getenv("PGPASSWORD"),
-        host=os.getenv("PGHOST", "localhost"),
-        port=int(os.getenv("PGPORT", "5432")),
-        database=os.getenv("PGDATABASE", "football"),
-    ))
 
 # two rows per match, one from each team's point of view
 def to_team_games(m):

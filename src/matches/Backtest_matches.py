@@ -22,7 +22,7 @@ from sqlalchemy import text
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import Form_and_features as ff  # noqa: E402
 import Predict_matches as pm  # noqa: E402
-from Predict_matches import DEPTH, FEATURES, LABELS, LEAF, MODEL_NAME  # noqa: E402
+from Predict_matches import FEATURES, LABELS, MODEL_NAME  # noqa: E402
 
 FIRST_TEST = "2023-24"
 TABLE = "match_prediction_scores"
@@ -46,11 +46,10 @@ def load(eng):
     return df
 
 
-# the same forest Predict_matches.train() fits; trained on all earlier matches, as the notebook's final test was
+# the same forest Predict_matches.train() fits; trained on all earlier matches
 def fit(train):
     assert not set(ODDS) & set(FEATURES), "odds must never be inputs"
-    model = RandomForestClassifier(n_estimators=500, max_depth=DEPTH, min_samples_leaf=LEAF,
-                                   max_features="sqrt", random_state=0, n_jobs=-1)
+    model = RandomForestClassifier(**pm.FOREST)
     return model.fit(train[FEATURES], train["result"])
 
 
@@ -189,7 +188,10 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="score and print without writing to the database")
     args = ap.parse_args()
 
-    eng = ff.engine()
+    run(ff.engine(), args.dry_run)
+
+
+def run(eng, dry_run=False):
     df = load(eng)
     scores = pd.concat([backtest(df), live(eng, df)], ignore_index=True)
     checks(df, scores)
@@ -206,7 +208,7 @@ def main():
     out = scores[["kind", "season", "match_id", "match_date", "home_team", "away_team", "result", "run_at",
                   *PROBS, *BOOK, *BASE]].assign(model_name=MODEL_NAME)
     out[PROBS + BOOK + BASE] = out[PROBS + BOOK + BASE].astype(float).round(4)
-    if args.dry_run:
+    if dry_run:
         return
     with eng.begin() as conn:
         out.to_sql(TABLE, conn, if_exists="replace", index=False)

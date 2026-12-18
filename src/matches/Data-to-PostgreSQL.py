@@ -1,17 +1,20 @@
 # Load the football-data.co.uk Premier League CSVs into a PostgreSQL matches table.
-# Re-running replaces the table. --dry-run cleans the CSVs without touching the database.
+# Re-running updates fixtures in place. --dry-run cleans the CSVs without touching the database.
 
 import argparse
-import os
 from pathlib import Path
 
 import pandas as pd
-from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL
+
+if __package__:
+    from .match_db import db_url
+else:  # Direct execution by scripts.refresh
+    from match_db import db_url
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
-DATA_DIR = PROJECT_DIR / "Data" / "Premier-Leauge" / "Matches"
+DATA_DIR = PROJECT_DIR / "Data" / "Premier-League" / "Matches"
+FIXTURE_KEY = ["season", "home_team", "away_team"]
 
 #import columns
 COLUMNS = {
@@ -107,23 +110,10 @@ def load_all_seasons() -> pd.DataFrame:
         raise SystemExit(f"No CSVs found in {DATA_DIR}")
     matches = pd.concat([read_season(f) for f in files], ignore_index=True)
 
-    dupes = matches.duplicated(["match_date", "home_team", "away_team"]).sum()
-    assert dupes == 0, f"{dupes} duplicate matches found"
+    validate_keys(matches)
     assert matches["result"].isin(["H", "D", "A"]).all(), "unexpected value in result"
     assert matches[["home_goals", "away_goals"]].notna().all().all(), "missing scores"
     return matches
-
-
-def db_url(database: str) -> URL:
-    load_dotenv(PROJECT_DIR / ".env")
-    return URL.create(
-        "postgresql+psycopg",
-        username=os.getenv("PGUSER", "postgres"),
-        password=os.getenv("PGPASSWORD"),
-        host=os.getenv("PGHOST", "localhost"),
-        port=int(os.getenv("PGPORT", "5432")),
-        database=database,
-    )
 
 
 def ensure_database(name: str) -> None:
@@ -138,14 +128,47 @@ def ensure_database(name: str) -> None:
     engine.dispose()
 
 
+def validate_keys(matches):
+    # Premier League only. A reschedule changes kickoff, never the fixture identity.
+    if matches.empty or matches[FIXTURE_KEY].isna().any().any() or matches.duplicated(FIXTURE_KEY).any():
+        raise ValueError("Expected one result per season, home team and away team")
+
+
+def save_matches(conn, matches):
+    validate_keys(matches)
+    conn.execute(text(CREATE_TABLE_SQL))
+    conn.execute(text("LOCK TABLE matches IN SHARE ROW EXCLUSIVE MODE"))
+    conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS matches_fixture_key "
+                      "ON matches (season, home_team, away_team)"))
+    # Only new fixtures consume serial IDs. Missing CSVs cannot erase existing history.
+    conn.execute(text("CREATE TEMP TABLE incoming_matches (LIKE matches) ON COMMIT DROP"))
+    conn.execute(text("ALTER TABLE incoming_matches DROP COLUMN match_id"))
+    matches.to_sql("incoming_matches", conn, if_exists="append", index=False)
+    columns = ["season", *COLUMNS.values()]
+    fields = [c for c in columns if c not in FIXTURE_KEY]
+    join = " AND ".join(f"m.{c} = i.{c}" for c in FIXTURE_KEY)
+    new = ", ".join(f"i.{c}" for c in fields)
+    old = ", ".join(f"m.{c}" for c in fields)
+    conn.execute(text(f"""
+        UPDATE matches m SET ({', '.join(fields)}) = ({new})
+        FROM incoming_matches i WHERE {join}
+          AND ({old}) IS DISTINCT FROM ({new})
+    """))
+    conn.execute(text(f"""
+        INSERT INTO matches ({', '.join(columns)})
+        SELECT {', '.join(columns)} FROM incoming_matches i
+        WHERE NOT EXISTS (SELECT 1 FROM matches m WHERE {join})
+        ORDER BY season, match_date, kickoff_time, home_team, away_team
+    """))
+
+
 def load_into_postgres(matches: pd.DataFrame) -> None:
-    db_name = os.getenv("PGDATABASE", "football")
+    url = db_url()
+    db_name = url.database
     ensure_database(db_name)
-    engine = create_engine(db_url(db_name))
+    engine = create_engine(url)
     with engine.begin() as conn:
-        conn.execute(text(CREATE_TABLE_SQL))
-        conn.execute(text("TRUNCATE matches RESTART IDENTITY"))
-        matches.to_sql("matches", conn, if_exists="append", index=False)
+        save_matches(conn, matches)
         count = conn.execute(text("SELECT COUNT(*) FROM matches")).scalar()
     print(f"Loaded {count} matches into {db_name}.matches")
 
@@ -160,7 +183,6 @@ def main() -> None:
     print(f"Total: {len(matches)} matches, {matches['match_date'].min()} to {matches['match_date'].max()}")
 
     if not args.dry_run:
-        load_dotenv(PROJECT_DIR / ".env")
         load_into_postgres(matches)
 
 

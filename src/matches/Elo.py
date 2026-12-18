@@ -7,17 +7,16 @@
 
 import argparse
 import json
-import os
 import urllib.request
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from dotenv import load_dotenv
-from sqlalchemy import create_engine
-from sqlalchemy.engine import URL
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
+if __package__:
+    from .match_db import engine
+else:  # Direct execution by scripts.refresh
+    from match_db import engine
+
 
 START = 1500      # every team's rating when our data begins
 K = 15            # how fast ratings move after a result
@@ -26,18 +25,6 @@ SUMMER_PULL = 1 / 3   # share of the gap to 1500 removed each summer, because sq
 
 SEED_SEASONS = range(2010, 2020)   # 2010-11 to 2019-20, only used to warm the ratings up instead of setting team rating to 1500 in 20-21 season
 SEED_URL = "https://raw.githubusercontent.com/openfootball/football.json/master/{season}/en.1.json"
-
-
-def engine():
-    load_dotenv(PROJECT_DIR / ".env")
-    return create_engine(URL.create(
-        "postgresql+psycopg",
-        username=os.getenv("PGUSER", "postgres"),
-        password=os.getenv("PGPASSWORD"),
-        host=os.getenv("PGHOST", "localhost"),
-        port=int(os.getenv("PGPORT", "5432")),
-        database=os.getenv("PGDATABASE", "football"),
-    ))
 
 
 # older Premier League results; openfootball uses full club names, mapped to ours via the teams table
@@ -74,7 +61,7 @@ def new_season(ratings, teams_now, teams_before):
     ratings = {t: r + (START - r) * SUMMER_PULL for t, r in ratings.items()}
     # promoted teams start where the relegated teams ended, pulled the same way
     relegated = teams_before - teams_now
-    promoted_start = np.mean([ratings[t] for t in relegated]) if relegated else START
+    promoted_start = np.mean([ratings[t] for t in sorted(relegated)]) if relegated else START
     for t in teams_now - teams_before:
         ratings[t] = promoted_start
     return ratings
