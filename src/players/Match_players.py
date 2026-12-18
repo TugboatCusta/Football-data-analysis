@@ -1,12 +1,13 @@
 # Match each FPL player (by FPL code) to a Transfermarkt player (by player_id).
 # Evidence, strongest first: same date of birth, same club in the same season, similar name, same position.
 # Original names are never changed; name_key is a cleaned copy used only for comparing.
-# Saves player_matches (accepted links) and player_match_review (needs a human), plus a CSV report.
+# Saves one player_identity_links decision per FPL code, plus a review CSV.
 # Data/Mappings/player_overrides.csv always wins over the automatic matching.
 
 import argparse
 import os
 import re
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -250,10 +251,14 @@ def decide(fpl, cands, overrides):
 def review_table(review, fpl, tm, cands):
     out = review.merge(fpl[["fpl_code", "full_name", "web_name", "birth_date", "position", "minutes", "seasons"]],
                        on="fpl_code", how="left")
-    top = (cands.sort_values(["name_score"], ascending=False).groupby("fpl_code").head(3)
+    # Equal scores can straddle the three-candidate cutoff. Use the provider ID
+    # to make the shortlist independent of database and Python set iteration order.
+    top = (cands.sort_values(["name_score", "tm_player_id"], ascending=[False, True])
+           .groupby("fpl_code").head(3)
            .merge(tm[["player_id", "name", "date_of_birth", "position"]], left_on="tm_player_id", right_on="player_id"))
+    # a missing birth date or position must not blank the whole note
     top["candidate"] = (top["name"] + " (id " + top["tm_player_id"].astype(str) + ", born "
-                        + top["date_of_birth"].dt.date.astype(str) + ", " + top["position"]
+                        + top["date_of_birth"].dt.strftime("%Y-%m-%d").fillna("unknown") + ", " + top["position"].fillna("position unknown")
                         + ", name " + top["name_score"].round().astype(int).astype(str)
                         + ", shared club-seasons " + top["shared_club_seasons"].astype(str) + ")")
     top = top.groupby("fpl_code")["candidate"].agg(" | ".join)
@@ -301,7 +306,55 @@ def spot_check(accepted, fpl, tm, n=30):
     print(a.sample(n, random_state=1)[cols].to_string(index=False))
 
 
+ACCEPTED = ["fpl_code", "tm_player_id", "match_method", "name_score", "shared_club_seasons",
+            "dob_match", "position_same"]
+REVIEW = ["fpl_code", "reason", "full_name", "web_name", "birth_date", "position",
+          "minutes", "seasons", "top_candidates"]
+CREATE_LINKS = """
+CREATE TABLE IF NOT EXISTS public.player_identity_links (
+    fpl_code bigint PRIMARY KEY,
+    status text NOT NULL,
+    tm_player_id bigint UNIQUE,
+    match_method text,
+    name_score double precision,
+    shared_club_seasons double precision,
+    dob_match boolean,
+    position_same boolean,
+    reason text,
+    full_name text,
+    web_name text,
+    birth_date date,
+    position text,
+    minutes bigint,
+    seasons text,
+    top_candidates text,
+    CHECK ((status = 'accepted' AND tm_player_id IS NOT NULL AND match_method IS NOT NULL AND reason IS NULL)
+        OR (status = 'review' AND tm_player_id IS NULL AND match_method IS NULL AND reason IS NOT NULL))
+)
+"""
+
+
+def save_decisions(conn, codes, accepted, review):
+    expected = set(codes)
+    if not expected or len(accepted) + len(review) != len(expected) or (
+        set(accepted.fpl_code) | set(review.fpl_code) != expected
+    ):
+        raise ValueError("Expected one decision per FPL code")
+    conn.exec_driver_sql(CREATE_LINKS)
+    conn.exec_driver_sql("LOCK TABLE public.player_identity_links IN SHARE ROW EXCLUSIVE MODE")
+    previous = set(conn.exec_driver_sql("SELECT fpl_code FROM public.player_identity_links").scalars())
+    if previous - expected:
+        raise ValueError(f"Incomplete player feed would remove {len(previous - expected)} decisions")
+    conn.exec_driver_sql("DELETE FROM public.player_identity_links")
+    for status, frame, columns in [("accepted", accepted, ACCEPTED), ("review", review, REVIEW)]:
+        frame.reindex(columns=columns).assign(status=status).to_sql(
+            "player_identity_links", conn, schema="public", if_exists="append", index=False)
+
+
 def main():
+    # names outside the Windows code page must not stop a run whose output is piped or logged
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true", help="match and report without writing to the database")
     args = parser.parse_args()
@@ -337,11 +390,9 @@ def main():
     print(f"\nReview list: {len(review_out)} players -> {REPORT_DIR / 'player_match_review.csv'}")
 
     if not args.dry_run:
-        keep = ["fpl_code", "tm_player_id", "match_method", "name_score", "shared_club_seasons", "dob_match", "position_same"]
         with eng.begin() as conn:
-            accepted.reindex(columns=keep).to_sql("player_matches", conn, if_exists="replace", index=False)
-            review_out.to_sql("player_match_review", conn, if_exists="replace", index=False)
-        print(f"Saved {len(accepted)} rows to player_matches and {len(review_out)} to player_match_review")
+            save_decisions(conn, fpl.fpl_code, accepted, review_out)
+        print(f"Saved {len(accepted)} accepted and {len(review_out)} review decisions to player_identity_links")
 
 
 if __name__ == "__main__":

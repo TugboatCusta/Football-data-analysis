@@ -9,6 +9,7 @@
 
 import argparse
 import json
+import sys
 from datetime import datetime, timezone
 
 import numpy as np
@@ -119,6 +120,7 @@ def breakdowns(d, effects, baseline, weights):
                        for m, w in weights.items() if w > 0]
         out.append(json.dumps({"baseline_eur": int(round(baseline * 1e6)), "parts": rows,
                                "adjust": round(float(r.B_corrected / r.B_Ridge), 4),
+                               "calibrated": bool(r.B_corrected != r.B_peer),
                                "members": members}))
     return out
 
@@ -129,7 +131,10 @@ def forecast(live, backtest, weights, previous):
     priced = d.prior.notna()
     d.loc[priced, "C"] = d.loc[priced, vh.MEMBERS].to_numpy() @ np.array(list(weights.values()))
     d.loc[priced, "C_low"], d.loc[priced, "C_high"] = vh.ranges(last, d[priced], "C")
-    d["B_corrected"] = vh.correct_b(d)
+    d["B_peer"] = vh.correct_b(d)
+    season = d.season.iloc[0]
+    start = min(d.day.min(), vd.forecast_dates(season)[0])
+    d["B_corrected"] = vh.calibrate_performance(d, backtest, season, start)
     d["B_low"], d["B_high"] = vh.ranges(last.dropna(subset=["B_corrected"]), d, "B_corrected")
     return d
 
@@ -176,12 +181,19 @@ def checks(cur):
 
 
 def main():
+    # A player name outside the console's code page must not abort publication.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="forecast and print without writing to the database")
     args = ap.parse_args()
     pd.set_option("display.width", 200)
 
-    src = vd.load()
+    run(engine(), args.dry_run)
+
+
+def run(db, dry_run=False):
+    src = vd.load(db)
     rows, live, season, today = live_rows(src, vd.build(src))
     both, b_all, settings = vh.forecasts(rows)
     backtest, weights = vh.hybrid(both, b_all)
@@ -220,9 +232,9 @@ def main():
           f"{int((current.performance_label == 'above').sum())} above / {int((current.performance_label == 'below').sum())} below price")
     print(cur.loc[current.rising_star.to_numpy(), ["display_name", "club", "age", "prior", "C", "C_low"]].round(1).to_string(index=False))
 
-    if args.dry_run:
-        return
-    with engine().begin() as conn:
+    if dry_run:
+        return settings, scored
+    with db.begin() as conn:
         # columns added after the first runs; older runs keep NULL there
         for t, c in (("player_value_predictions", "performance_label TEXT"), ("player_value_model_runs", "label_gate TEXT"),
                      ("player_value_model_runs", "labels_on BOOLEAN"),
@@ -233,6 +245,7 @@ def main():
         runs.to_sql("player_value_model_runs", conn, if_exists="append", index=False)
         conn.execute(text("CREATE INDEX IF NOT EXISTS player_value_predictions_run ON player_value_predictions (run_at, kind, player_id)"))
     print(f"\nSaved run {run_at:%Y-%m-%d %H:%M} UTC: {len(out)} rows")
+    return settings, scored
 
 
 if __name__ == "__main__":

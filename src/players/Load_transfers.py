@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import text
 
-from Load_sportmonks import Api, RAW_DIR, engine, read_gz, team_map
+from Load_sportmonks import Api, LINKED_LEAGUE, RAW_DIR, engine, league_seasons, read_gz, team_map
 
 
 def club_ids(season):
@@ -65,6 +65,10 @@ def fetch(period, clubs):
 
 
 def refresh(full=False):
+    # Without access a reply could miss moves and wipe saved ones. The sync date stays, so the next run catches up.
+    if league_seasons(Api(), LINKED_LEAGUE) is None:
+        print(f"{LINKED_LEAGUE} isn't in the Sportmonks plan right now, keeping the saved transfers")
+        return
     db = engine()
     with db.connect() as conn:
         season = conn.scalar(text("SELECT MAX(season) FROM season_schedule"))

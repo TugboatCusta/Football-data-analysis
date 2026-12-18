@@ -4,6 +4,7 @@
 # Each run appends rows with its fetched_on date (re-running on the same day replaces that day's rows).
 # Club ids come from the cached current-season fixtures (run Load_sportmonks.py first). Raw responses are cached under
 # Data/Raw/sportmonks/squads/<date>/. --dry-run fetches and checks without writing to the database.
+# If the plan doesn't include the Premier League right now and squads are missing, the last snapshot stays.
 
 import argparse
 import sys
@@ -35,7 +36,13 @@ def fetch(api, clubs, folder):
     for team_id, name in sorted(clubs.items(), key=lambda kv: kv[1]):
         path = folder / f"team_{team_id}.json.gz"
         if not path.exists():
-            ls.write_gz(path, api.get(f"/football/squads/teams/{team_id}", include="player")["data"])
+            try:
+                squad = api.get(f"/football/squads/teams/{team_id}", include="player").get("data")
+            except PermissionError:
+                squad = None
+            if not squad:
+                continue   # an empty reply isn't saved, so a later run today asks again
+            ls.write_gz(path, squad)
         for e in ls.read_gz(path):
             p = e.get("player") or {}
             rows.append({"sportmonks_player_id": e["player_id"], "team": name, "player_name": p.get("display_name"),
@@ -62,7 +69,15 @@ def main():
     today = date.today()
     season, clubs = current_clubs()
     print(f"{season}: {len(clubs)} clubs")
-    df = fetch(ls.Api(), clubs, ls.RAW_DIR / "squads" / today.isoformat())
+    api = ls.Api()
+    df = fetch(api, clubs, ls.RAW_DIR / "squads" / today.isoformat())
+    found = df.team.nunique() if len(df) else 0
+    if found < len(clubs) and ls.league_seasons(api, ls.LINKED_LEAGUE) is None:
+        print(f"{ls.LINKED_LEAGUE} isn't in the Sportmonks plan right now ({found} of {len(clubs)} squads returned), "
+              "keeping the last contract snapshot")
+        return
+    if not found:
+        sys.exit("Stopping, nothing written: no squads returned")
 
     eng = engine()
     link = pd.read_sql("SELECT sportmonks_player_id, player_id FROM sportmonks_players WHERE player_id IS NOT NULL", eng)

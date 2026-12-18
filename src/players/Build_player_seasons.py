@@ -17,6 +17,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
 from Load_sportmonks import team_map
+from web_indexes import create_indexes
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 TEAMS_FILE = PROJECT_DIR / "Data" / "Mappings" / "PL" / "teams.csv"
@@ -301,8 +302,10 @@ def main():
         return
     REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     groups[groups["position_source"] != "transfermarkt"].sort_values("position_group").to_csv(REPORT_FILE)
-    rows.to_sql("player_seasons", eng, if_exists="replace", index=False, chunksize=5000)
-    pct.to_sql("player_season_percentiles", eng, if_exists="replace", index=False, chunksize=5000)
+    with eng.begin() as conn:
+        rows.to_sql("player_seasons", conn, if_exists="replace", index=False, chunksize=5000)
+        pct.to_sql("player_season_percentiles", conn, if_exists="replace", index=False, chunksize=5000)
+        create_indexes(conn, ["player_season_percentiles"])
     print(f"saved player_seasons, player_season_percentiles and {REPORT_FILE.relative_to(PROJECT_DIR)}")
 
 

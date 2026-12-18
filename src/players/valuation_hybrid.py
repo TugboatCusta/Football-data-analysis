@@ -12,6 +12,7 @@ import valuation_models as vm
 
 SEASONS = ["2022-23"] + vm.TESTS  # 2022-23 only feeds the weights and ranges of 2023-24
 MEMBERS = ["prior", "A_Ridge", "A_CatBoost", "B_Ridge"]
+BOOTSTRAP_SEED = 1701
 KEY = [vd.ID, "day"]
 COVER = 0.8
 MIN_GROUP = 30
@@ -84,6 +85,28 @@ def correct_b(test):
     return test.B_Ridge * np.exp(shift.fillna(gap.groupby(test.day).transform("median")))
 
 
+def calibrate_performance(test, history, season, start):
+    """Apply the historical correction only to regulars priced above €5m."""
+    past = history[(history.season < season) & (history.published < start)]
+    eligible = (test.minutes >= 900) & (test.prior > 5)
+    if past.empty or not eligible.any():
+        return test.B_peer.copy()
+
+    def groups(d):
+        return pd.MultiIndex.from_arrays([
+            d.window, np.searchsorted([900, 1500, 2500], d.minutes, side="right"),
+            pd.cut(d.prior, vm.PRICE_BANDS, labels=False),
+        ])
+
+    # Use errors before historical calibration so corrections never compound.
+    errors = np.log(past.actual / past.B_peer)
+    stats = errors.groupby(groups(past)).agg(["median", "size"])
+    shift = stats["median"] * stats["size"] / (stats["size"] + 50)
+    result = test.B_peer.copy()
+    result.loc[eligible] *= np.exp(shift.reindex(groups(test[eligible])).fillna(0).to_numpy())
+    return result
+
+
 def hybrid(both, b_all):
     out, weights = [], {}
     for season in SEASONS:
@@ -96,8 +119,9 @@ def hybrid(both, b_all):
         test["C"] = test[MEMBERS].to_numpy() @ w
         # shift from every eligible player that day, then join back to the scored rows
         every = b_all[b_all.season == season]
-        every = every.assign(B_corrected=correct_b(every))
-        test = test.merge(every[KEY + ["B_corrected"]], on=KEY, how="left", validate="1:1")
+        every = every.assign(B_peer=correct_b(every))
+        test = test.merge(every[KEY + ["B_peer"]], on=KEY, how="left", validate="1:1")
+        test["B_corrected"] = calibrate_performance(test, val, season, start)
         if out:
             last = val[val.season == vm.previous_season(season)]
             assert last.published.max() < start, "ranges may only use errors published before the season starts"
@@ -110,7 +134,7 @@ def hybrid(both, b_all):
 # paired difference in average miss, resampling whole players (V3: 10,000 draws, seed 1701)
 def bootstrap(d, new, old, draws=10_000):
     diff = (np.abs(d[new] - d.actual) - np.abs(d[old] - d.actual)).groupby(d[vd.ID]).agg(["sum", "size"])
-    rng = np.random.default_rng(1701)
+    rng = np.random.default_rng(BOOTSTRAP_SEED)
     pick = rng.integers(0, len(diff), size=(draws, len(diff)))
     stats = diff["sum"].to_numpy()[pick].sum(1) / diff["size"].to_numpy()[pick].sum(1)
     return np.percentile(stats, [2.5, 97.5])

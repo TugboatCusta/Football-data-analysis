@@ -2,7 +2,7 @@
 # One row per player per forecast date (25 Sep, 1 Dec, 1 Mar, 20 May). Every input comes from data dated strictly
 # before that day, so matches on the day itself are left out. The label is the first Transfermarkt price published
 # on or after the day, within LABEL_DAYS.
-# Plain code shared by notebooks/03_player_valuation.ipynb, Value_players.py and tests/test_valuation_leaks.py.
+# Plain code shared by Value_players.py and tests/test_valuation_leaks.py.
 
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -61,9 +61,9 @@ def window_of(day):
     return WINDOWS[(passed[-1].month, passed[-1].day)] if passed else "Autumn"
 
 
-def load():
+def load(db=None):
     # one consistent read-only snapshot of the database
-    with engine().connect().execution_options(isolation_level="REPEATABLE READ") as c:
+    with (db if db is not None else engine()).connect().execution_options(isolation_level="REPEATABLE READ") as c:
         c.exec_driver_sql("SET TRANSACTION READ ONLY")
         pm = pd.read_sql(text("""
             SELECT m.*, f.home_goals, f.away_goals, f.home_formation, f.away_formation,
@@ -82,7 +82,7 @@ def load():
             JOIN players p ON p.fpl_code = r.code
             WHERE g.minutes > 0
         """), c)
-        # straight from the Transfermarkt table, so scraped values count without rebuilding player_values
+        # Use the same source as the web app. Each forecast applies its own date cutoff.
         prices = pd.read_sql(text("""
             SELECT p.player_id, v.date AS day, v.market_value_in_eur / 1e6 AS actual
             FROM raw_tm_valuations v JOIN players p ON p.tm_player_id = v.player_id

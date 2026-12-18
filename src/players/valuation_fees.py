@@ -20,8 +20,8 @@ GROUPS = ["position", "window", "to_pl", "from_pl"]
 COVER = 0.8
 
 
-def load():
-    with engine().connect() as c:
+def load(db=None):
+    with (db if db is not None else engine()).connect() as c:
         t = pd.read_sql(text("""
             SELECT t.player_id, t.player_name, t.transfer_date, t.transfer_season, t.from_club_id, t.to_club_id,
                    t.from_club_name, t.to_club_name, t.transfer_fee, t.market_value_in_eur, p.date_of_birth, p.position
@@ -33,7 +33,7 @@ def load():
         """), c)
     t["day"] = pd.to_datetime(t.transfer_date)
     elo["day"] = pd.to_datetime(elo.day)
-    t = t.sort_values(["player_id", "day"])
+    t = t.sort_values(["player_id", "day", "from_club_id", "to_club_id"])
     # time at the selling club: since he joined it (his previous move), missing for academy players
     t["joined"] = t.groupby("player_id").day.shift()
     t.loc[t.groupby("player_id").to_club_id.shift().ne(t.from_club_id), "joined"] = pd.NaT

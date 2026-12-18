@@ -1,7 +1,7 @@
-# Build the clean player tables from the raw FPL / Transfermarkt tables and player_matches.
+# Build player tables from the raw inputs and accepted identity decisions.
 # players: one row per real person. player_season_stats: one row per player, season and club.
-# player_values: every Transfermarkt market value for matched players.
-# Names are kept exactly as the sources write them. Re-running replaces the three tables.
+# Mapped prices are used in memory for historical season-end values only.
+# Names are kept exactly as the sources write them. Existing FPL codes keep their IDs.
 # --dry-run builds and checks without writing.
 
 import argparse
@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pandas as pd
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import URL
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
@@ -66,7 +67,22 @@ def season_of(d):
     return f"{start}-{str(start + 1)[-2:]}"
 
 
-def build_players(raw_fpl, matches, tm):
+def assign_ids(players, existing):
+    for frame, key in [(existing, "player_id"), (existing, "fpl_code"), (players, "fpl_code")]:
+        if frame[key].isna().any() or not frame[key].is_unique:
+            raise ValueError(f"Missing or duplicate {key} in player identities")
+    if players.empty:
+        raise ValueError("Empty player feed")
+    ids = dict(zip(existing["fpl_code"], existing["player_id"]))
+    next_id = max(ids.values(), default=0) + 1
+    for code in players["fpl_code"]:
+        if code not in ids:
+            ids[code] = next_id
+            next_id += 1
+    return players.assign(player_id=players["fpl_code"].map(ids))
+
+
+def build_players(raw_fpl, matches, tm, existing):
     p = raw_fpl[raw_fpl["position"].notna()].sort_values("season")
     p["player_name"] = (p["first_name"].fillna("") + " " + p["second_name"].fillna("")).str.strip()
     latest = p.groupby("code").last()
@@ -93,9 +109,8 @@ def build_players(raw_fpl, matches, tm):
     players["match_method"] = players["match_method"].fillna("not matched")
     players["tm_player_id"] = players["tm_player_id"].astype("Int64")
 
-    players = players.sort_values(["last_season", "player_name"], ascending=[False, True]).reset_index(drop=True)
-    players.insert(0, "player_id", range(1, len(players) + 1))
-    return players
+    players = players.sort_values(["last_season", "player_name", "fpl_code"], ascending=[False, True, True])
+    return assign_ids(players, existing).sort_values("player_id").reset_index(drop=True)
 
 
 def build_season_stats(raw_fpl, gws, players, teams):
@@ -155,11 +170,11 @@ def build_season_stats(raw_fpl, gws, players, teams):
 
 
 def build_values(players, vals):
+    vals = vals[vals["market_value_in_eur"].gt(0) & vals["date"].notna()]
     v = vals.merge(players[["player_id", "tm_player_id"]], left_on="player_id", right_on="tm_player_id",
                    suffixes=("_tm", ""))
     v = v.rename(columns={"date": "value_date", "market_value_in_eur": "market_value_eur"})
-    v["season"] = v["value_date"].map(season_of)
-    return v[["player_id", "value_date", "season", "market_value_eur"]].sort_values(["player_id", "value_date"])
+    return v.groupby(["player_id", "value_date"], as_index=False)["market_value_eur"].max()
 
 
 # one value per season: the last valuation on or before 30 June at the end of that season
@@ -200,7 +215,7 @@ def checks(players, stats, values, raw_fpl):
 
     movers = stats.groupby(["player_id", "season"]).size()
     print(f"\nPlayer-seasons split over 2 clubs (mid-season moves): {(movers > 1).sum()}")
-    print(f"player_values: {len(values)} rows, from {values['value_date'].min()} to {values['value_date'].max()}")
+    print(f"Mapped prices: {len(values)} rows, from {values['value_date'].min()} to {values['value_date'].max()}")
 
     top = stats[stats["season"] == "2025-26"].merge(players[["player_id", "player_name", "tm_name"]], on="player_id")
     print("\nHighest 2025-26 end-of-season values:")
@@ -208,31 +223,72 @@ def checks(players, stats, values, raw_fpl):
           [["player_name", "team_name", "minutes", "goals", "market_value_end_of_season_eur"]].head(8).to_string(index=False))
 
 
+def upsert_players(table, conn, keys, rows):
+    stmt = insert(table.table).values([dict(zip(keys, row)) for row in rows])
+    changes = {k: stmt.excluded[k] for k in keys if k not in ("player_id", "fpl_code")}
+    return conn.execute(stmt.on_conflict_do_update(index_elements=["fpl_code"], set_=changes)).rowcount
+
+
+def publish(conn, players, stats, values):
+    if stats.empty or values.empty:
+        raise ValueError("Refusing to publish empty player stats or prices")
+    for name, frame, key in [
+        ("players", players, ["player_id"]),
+        ("player_season_stats", stats, ["player_id", "season", "team_name"]),
+    ]:
+        frame.head(0).to_sql(name, conn, if_exists="append", index=False)
+        if not inspect(conn).get_pk_constraint(name)["constrained_columns"]:
+            conn.execute(text(f"ALTER TABLE {name} ADD PRIMARY KEY ({', '.join(key)})"))
+    conn.execute(text("ALTER TABLE players ALTER COLUMN fpl_code SET NOT NULL"))
+    conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS players_fpl_code_key ON players (fpl_code)"))
+    players.to_sql("players", conn, if_exists="append", method=upsert_players, chunksize=500, index=False)
+    # Preserve profiles and history for codes absent from this feed.
+    conn.execute(text("DELETE FROM player_season_stats WHERE player_id = ANY(:ids)"),
+                 {"ids": players["player_id"].tolist()})
+    stats.to_sql("player_season_stats", conn, if_exists="append", index=False)
+    fk = "player_season_stats_player_fk"
+    if not any(k["name"] == fk for k in inspect(conn).get_foreign_keys("player_season_stats")):
+        conn.execute(text(f"ALTER TABLE player_season_stats ADD CONSTRAINT {fk} "
+                          "FOREIGN KEY (player_id) REFERENCES players(player_id)"))
+
+
+def rebuild(conn, dry_run=False):
+    if not dry_run:
+        # Serialize allocation, including the first build when the table doesn't exist yet.
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('fotgenie.players'))"))
+    if inspect(conn).has_table("players"):
+        if not dry_run:
+            conn.execute(text("LOCK TABLE players IN SHARE ROW EXCLUSIVE MODE"))
+        existing = pd.read_sql("SELECT player_id, fpl_code FROM players", conn)
+    else:
+        existing = pd.DataFrame(columns=["player_id", "fpl_code"])
+    raw_fpl = pd.read_sql("SELECT * FROM raw_fpl_players", conn)
+    gws = pd.read_sql("SELECT * FROM raw_fpl_gameweeks", conn)
+    if inspect(conn).has_table("player_identity_links"):
+        matches = pd.read_sql("""SELECT fpl_code, tm_player_id, match_method
+                                 FROM player_identity_links WHERE status = 'accepted'""", conn)
+    else:
+        # Allow a standalone rebuild on a database that has not yet migrated.
+        matches = pd.read_sql("SELECT fpl_code, tm_player_id, match_method FROM player_matches", conn)
+    tm = pd.read_sql("SELECT * FROM raw_tm_players", conn)
+    vals = pd.read_sql("SELECT * FROM raw_tm_valuations", conn)
+    teams = pd.read_sql("SELECT * FROM teams", conn)
+    players = build_players(raw_fpl, matches, tm, existing)
+    values = build_values(players, vals)
+    stats = add_end_of_season_value(build_season_stats(raw_fpl, gws, players, teams), values)
+    checks(players, stats, values, raw_fpl)
+    if not dry_run:
+        publish(conn, players, stats, values)
+        print(f"\nProcessed {len(players)} players, {len(stats)} season rows and {len(values)} prices")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true", help="build and check without writing to the database")
     args = parser.parse_args()
 
-    eng = engine()
-    raw_fpl = pd.read_sql("SELECT * FROM raw_fpl_players", eng)
-    gws = pd.read_sql("SELECT * FROM raw_fpl_gameweeks", eng)
-    matches = pd.read_sql("SELECT * FROM player_matches", eng)
-    tm = pd.read_sql("SELECT * FROM raw_tm_players", eng)
-    vals = pd.read_sql("SELECT * FROM raw_tm_valuations", eng)
-    teams = pd.read_sql("SELECT * FROM teams", eng)
-
-    players = build_players(raw_fpl, matches, tm)
-    values = build_values(players, vals)
-    stats = add_end_of_season_value(build_season_stats(raw_fpl, gws, players, teams), values)
-
-    checks(players, stats, values, raw_fpl)
-
-    if not args.dry_run:
-        with eng.begin() as conn:
-            players.to_sql("players", conn, if_exists="replace", index=False)
-            stats.to_sql("player_season_stats", conn, if_exists="replace", index=False)
-            values.to_sql("player_values", conn, if_exists="replace", index=False)
-        print(f"\nSaved players ({len(players)}), player_season_stats ({len(stats)}), player_values ({len(values)})")
+    with engine().begin() as conn:
+        rebuild(conn, args.dry_run)
 
 
 if __name__ == "__main__":

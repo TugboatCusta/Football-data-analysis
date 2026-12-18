@@ -3,6 +3,8 @@
 # One request returns 50 matches with everything included, so a season is about 8 requests.
 # Each page is cached gzipped in Data/Raw/sportmonks/<league>/<season>/; finished seasons are never fetched again,
 # the current season is refetched each run so new matches come in.
+# The free plan rotates its leagues, so a league can be unavailable for weeks: its saved matches are kept, and the next
+# run with access catches up. A reply never replaces fuller saved data for a finished match.
 # Premier League matches link to matches.match_id and players to players.player_id (birth date + name);
 # other leagues are kept by Sportmonks ids. Needs SPORTMONKS_API_TOKEN in .env.
 # Usage: python src/players/Load_sportmonks.py [--leagues "Premier League"] [--seasons 2026-27,2025-26] [--no-fetch] [--dry-run]
@@ -19,10 +21,11 @@ import pandas as pd
 import requests
 from dotenv import load_dotenv
 from rapidfuzz import fuzz
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import URL
 
 from Match_players import name_key
+from web_indexes import create_indexes
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 RAW_DIR = PROJECT_DIR / "Data" / "Raw" / "sportmonks"
@@ -105,8 +108,11 @@ class Api:
 
 def write_gz(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(path, "wt", encoding="utf-8") as f:
+    # write beside the file first, so a stopped run can't leave a broken one
+    temp = path.with_name(path.name + ".tmp")
+    with gzip.open(temp, "wt", encoding="utf-8") as f:
         json.dump(data, f)
+    temp.replace(path)
 
 
 def read_gz(path):
@@ -140,12 +146,40 @@ def types(api):
     return {int(k): v for k, v in read_gz(path).items()}
 
 
+# a league's seasons, or None when the plan doesn't include it right now
+# (Sportmonks answers 200 with a message and no data for a league outside the plan)
+def league_seasons(api, league):
+    try:
+        reply = api.get(f"/football/leagues/{LEAGUES[league]}", include="seasons")
+    except PermissionError:
+        return None
+    return (reply.get("data") or {}).get("seasons")
+
+
+# how much detail a match has, per section
+def detail(fx):
+    sizes = {k: len(fx.get(k) or []) for k in ("participants", "scores", "lineups", "statistics", "events", "formations")}
+    sizes["player stats"] = sum(len(l.get("details") or []) for l in fx.get("lineups") or [])
+    return sizes
+
+
+# new matches plus any saved ones the reply left out or sent with much less detail (small corrections still come in)
+def keep_fuller(new, saved):
+    out, kept = {fx["id"]: fx for fx in new}, 0
+    for old in saved:
+        fx, finished = out.get(old["id"]), old["state_id"] in FINISHED
+        if fx is None or (finished and (fx["state_id"] not in FINISHED or
+                                        any(2 * detail(fx)[k] < n for k, n in detail(old).items()))):
+            out[old["id"]] = old
+            kept += finished
+    return list(out.values()), kept
+
+
 def fetch(api, leagues, seasons):
     for league in leagues:
-        try:
-            info = api.get(f"/football/leagues/{LEAGUES[league]}", include="seasons")["data"]["seasons"]
-        except PermissionError as e:
-            print(f"{league}: skipped, {e}")
+        info = league_seasons(api, league)
+        if info is None:
+            print(f"{league}: not in the Sportmonks plan right now, keeping the saved matches")
             continue
         for s in sorted(info, key=lambda x: x["name"], reverse=True):
             name = season_name(s["name"])
@@ -161,23 +195,31 @@ def fetch(api, leagues, seasons):
                 while True:
                     j = api.get("/football/fixtures", filters=f"fixtureSeasons:{s['id']}", per_page=50,
                                 page=page, include=INCLUDE)
-                    pages.append(j["data"])
+                    pages.append(j.get("data") or [])
                     if not j.get("pagination", {}).get("has_more"):
                         break
                     page += 1
             except PermissionError as e:
                 print(f"{league} {name}: skipped, {e}")
                 continue
+            new = [fx for p in pages for fx in p]
+            if not new:
+                print(f"{league} {name}: no matches returned, keeping what is saved")
+                continue
+            old_pages = sorted(folder.glob("page_*.json.gz"))
+            fixtures, kept = keep_fuller(new, [fx for p in old_pages for fx in read_gz(p)])
             # replace the season's pages only once all of them downloaded
-            for old in folder.glob("page_*.json.gz"):
+            written = []
+            for i in range(0, len(fixtures), 50):
+                written.append(folder / f"page_{i // 50 + 1:02d}.json.gz")
+                write_gz(written[-1], fixtures[i:i + 50])
+            for old in set(old_pages) - set(written):
                 old.unlink()
-            for i, data in enumerate(pages, 1):
-                write_gz(folder / f"page_{i:02d}.json.gz", data)
-            n = sum(len(p) for p in pages)
-            finished = sum(1 for p in pages for f in p if f["state_id"] in FINISHED)
-            if s.get("finished"):
+            finished = sum(1 for fx in fixtures if fx["state_id"] in FINISHED)
+            if s.get("finished") and not kept:
                 done.write_text("")
-            print(f"{league} {name}: {n} fixtures, {finished} finished ({len(pages)} requests)")
+            print(f"{league} {name}: {len(fixtures)} fixtures, {finished} finished ({len(pages)} requests)"
+                  + (f", {kept} kept from the saved copy" if kept else ""))
 
 
 def value(d):
@@ -413,8 +455,7 @@ def main():
 
     fixtures, players, teams, events, sidelined, people = parse(leagues, seasons, type_names)
     if fixtures.empty:
-        print("nothing saved yet")
-        return
+        raise SystemExit("No fixtures found. Check the cache or fetch data before continuing.")
     eng = engine()
 
     # a few lineup rows come without a player id (e.g. Stuart Dallas, 13 Leeds matches in 2021-22):
@@ -484,10 +525,17 @@ def main():
     if args.dry_run:
         print("\ndry run: nothing written")
         return
+    with eng.begin() as conn:
+        if inspect(conn).has_table("sportmonks_fixtures"):
+            previous = set(conn.exec_driver_sql("SELECT sportmonks_fixture_id FROM sportmonks_fixtures").scalars())
+            missing = previous.difference(fixtures["sportmonks_fixture_id"])
+            if missing:
+                raise SystemExit(f"Refusing to lose {len(missing)} fixtures. Check cache coverage and filters.")
+        for name, df in tables.items():
+            df.to_sql(name, conn, if_exists="replace", index=False, chunksize=5000)
+        create_indexes(conn, tables)
     REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     review.to_csv(REPORT_FILE, index=False)
-    for name, df in tables.items():
-        df.to_sql(name, eng, if_exists="replace", index=False, chunksize=5000)
     print(f"\nsaved {', '.join(tables)} and {REPORT_FILE.relative_to(PROJECT_DIR)}")
 
 

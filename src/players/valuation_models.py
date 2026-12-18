@@ -28,6 +28,8 @@ PERFORMANCE = COMMON + ["market_level", "captain_share", "rating_sd", "previous_
 NO_FLAG = {"xg90", "xa90", "delta_xg", "delta_xa"}
 ALPHAS = [1, 10, 30, 100, 300, 1000, 3000]
 DEPTHS = [4, 6, 8]
+CAT_PARAMS = dict(iterations=600, learning_rate=0.05, l2_leaf_reg=5, random_seed=42,
+                  verbose=False, thread_count=4, allow_writing_files=False)
 
 
 def previous_season(season):
@@ -95,8 +97,7 @@ def fit(kind, learner, setting, x, d):
     w, y = weights(d), target(d, kind)
     if learner == "Ridge":
         return Ridge(alpha=setting).fit(x, y, sample_weight=w)
-    return CatBoostRegressor(iterations=600, depth=setting, learning_rate=0.05, l2_leaf_reg=5, random_seed=42,
-                             verbose=False, thread_count=4, allow_writing_files=False).fit(x, y, sample_weight=w)
+    return CatBoostRegressor(depth=setting, **CAT_PARAMS).fit(x, y, sample_weight=w)
 
 
 def mae(d, pred):
