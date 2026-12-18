@@ -15,11 +15,14 @@ from api.db import engine
 SOURCE = engine.url
 
 
+def tool_path(tool):
+    return shutil.which(tool) or Path(r"C:\Program Files\PostgreSQL\18\bin") / (tool + ".exe")
+
+
 def pg(tool, database, *args):
-    exe = shutil.which(tool) or Path(r"C:\Program Files\PostgreSQL\18\bin") / (tool + ".exe")
     env = dict(os.environ, PGHOST=SOURCE.host, PGPORT=str(SOURCE.port), PGUSER=SOURCE.username,
                PGPASSWORD=SOURCE.password or "", PGDATABASE=database, PGCLIENTENCODING="UTF8")
-    subprocess.run([exe, "--no-password", *args], env=env, check=True)
+    subprocess.run([tool_path(tool), "--no-password", *args], env=env, check=True)
 
 
 def local_only():

@@ -14,3 +14,4 @@ catboost
 numpy
 httpx
 pytest
+boto3

@@ -1,5 +1,6 @@
 """Export the web database and check it in a temporary database on local PostgreSQL."""
 import argparse
+import json
 from pathlib import Path
 
 from sqlalchemy import create_engine
@@ -26,23 +27,35 @@ def export():
     print(ARCHIVE, ARCHIVE.stat().st_size, "bytes")
 
 
-def compare(target):
+# servers sort text differently (Windows and Linux treat "_" and spaces differently), so list order can't be compared
+def unordered(data):
+    if isinstance(data, dict):
+        return {k: unordered(v) for k, v in data.items()}
+    if isinstance(data, list):
+        return sorted((unordered(v) for v in data), key=lambda v: json.dumps(v, sort_keys=True))
+    return data
+
+
+# trimmed: an online copy with only the rows the site reads (scripts/cloud.py), so just the answers are compared
+def compare(target, trimmed=False):
     from api import main
     from fastapi.testclient import TestClient
     from unittest.mock import patch
 
-    source = create_engine(SOURCE, connect_args={"options": "-c default_transaction_read_only=on"})
-    restored = create_engine(target, connect_args={"options": "-c default_transaction_read_only=on"})
+    # one time zone, or ages differ for a few hours on birthdays
+    options = {"options": "-c default_transaction_read_only=on -c timezone=UTC"}
+    source = create_engine(SOURCE, connect_args=options)
+    restored = create_engine(target, connect_args=options)
     try:
         with source.connect() as a, restored.connect() as b:
             names = set(b.exec_driver_sql("SELECT tablename FROM pg_tables WHERE schemaname='public'").scalars())
             if names != set(TABLES):
                 raise ValueError(names.symmetric_difference(TABLES))
-            for table in TABLES:
+            for table in TABLES if not trimmed else ():
                 query = f"SELECT count(*) FROM public.{table}"
                 if a.exec_driver_sql(query).scalar() != b.exec_driver_sql(query).scalar():
                     raise ValueError(f"Row count mismatch for {table}")
-            print(f"{len(names)} table counts match")
+            print(f"{len(names)} tables found" if trimmed else f"{len(names)} table counts match")
         with TestClient(main.app) as client:
             seen = set()
             failures = []
@@ -58,12 +71,12 @@ def compare(target):
                         return body
 
                 original, copy = get(source), get(restored)
-                if original != copy:
+                a, b = (unordered(original), unordered(copy)) if trimmed else (original, copy)
+                if a != b:
                     import difflib
-                    import json
                     def lines(data):
                         return json.dumps(data, sort_keys=True, indent=2).splitlines()
-                    print("\n".join(list(difflib.unified_diff(lines(original), lines(copy)))[:40]))
+                    print("\n".join(list(difflib.unified_diff(lines(a), lines(b)))[:40]))
                     failures.append((path, params))
                     print("DIFFERENCE", path, params)
                 seen.add("/leaders/{kind}" if path.startswith("/leaders/") else path)
