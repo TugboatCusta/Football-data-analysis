@@ -131,8 +131,8 @@ export default function LeaguePage() {
           <Tabs tab={tab} onPick={k => go({ tab: k === "table" ? null : k, stat: null, view: null })} />
         </section>
 
-        {seasonsRes.status === "error" && <Problem text="Couldn't load the league. Check the API is running." onRetry={seasonsRes.retry} />}
-        {res.status === "error" && <Problem text="Couldn't load this. Check the API is running." onRetry={res.retry} />}
+        {seasonsRes.status === "error" && <Problem text="Couldn't load the league. Please try again in a moment." onRetry={seasonsRes.retry} />}
+        {res.status === "error" && <Problem text="Couldn't load this. Please try again in a moment." onRetry={res.retry} />}
         {res.status === "missing" && <Problem text={stat ? "There's no list for that stat this season." : "Nothing to show for this season."} />}
         {res.status === "loading" && !res.data && <div className="mx-panel mx-pad mx-wait"><span className="mx-muted">Loading…</span></div>}
 

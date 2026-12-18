@@ -39,7 +39,7 @@ export default function HomePage({ searchRef, hidden = false }) {
         setState({ status: "ready", fixtures, table, values });
       })
       .catch(() => {
-        if (!abort.signal.aborted) setState({ status: "error", errorText: "Couldn't load the latest data. Check the API is running." });
+        if (!abort.signal.aborted) setState({ status: "error", errorText: "Couldn't load the latest data. Please try again in a moment." });
       });
     return () => abort.abort();
   }, [attempt]);

@@ -89,7 +89,7 @@ export default function Squads({ home, away }) {
       {state.status === "loading" && <p className="mx-muted" aria-live="polite">Loading players…</p>}
       {state.status === "error" && (
         <div className="mx-wait">
-          <p className="mx-muted">Couldn't load the players. Check the API is running.</p>
+          <p className="mx-muted">Couldn't load the players. Please try again in a moment.</p>
           <button className="retry" onClick={() => { setState({ status: "loading" }); setAttempt(a => a + 1); }}><RotateCw size={16} aria-hidden="true" />Try again</button>
         </div>
       )}

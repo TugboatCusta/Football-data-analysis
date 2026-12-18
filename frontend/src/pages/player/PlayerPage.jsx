@@ -104,7 +104,7 @@ export default function PlayerPage() {
 
         {player.status === "loading" && <div className="mx-panel mx-pad mx-wait"><span className="mx-muted">Loading player…</span></div>}
         {player.status === "missing" && <Problem text="There's no player at this address. Search for him from the home page." />}
-        {player.status === "error" && <Problem text="Couldn't load this player. Check the API is running." onRetry={retryPlayer} />}
+        {player.status === "error" && <Problem text="Couldn't load this player. Please try again in a moment." onRetry={retryPlayer} />}
 
         {p && (
           <div className="mx-body pl-body">
@@ -117,7 +117,7 @@ export default function PlayerPage() {
               </div>
             </section>
 
-            {detail.status === "error" && <Problem text={`Couldn't load his ${season} season. Check the API is running.`} onRetry={retryDetail} />}
+            {detail.status === "error" && <Problem text={`Couldn't load his ${season} season. Please try again in a moment.`} onRetry={retryDetail} />}
 
             <div className={`pl-grid${stale ? " pl-stale" : ""}`}>
               <div className="pl-main">

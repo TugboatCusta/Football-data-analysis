@@ -53,7 +53,7 @@ export default function MatchPage() {
         )}
         {state.status === "error" && (
           <div className="mx-panel mx-pad mx-wait">
-            <p>Couldn't load this match. Check the API is running.</p>
+            <p>Couldn't load this match. Please try again in a moment.</p>
             <button className="retry" onClick={() => { setState({ status: "loading" }); setAttempt(a => a + 1); }}><RotateCw size={16} aria-hidden="true" />Try again</button>
           </div>
         )}
