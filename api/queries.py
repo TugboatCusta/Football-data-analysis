@@ -306,13 +306,14 @@ def fixture_preview(conn, season, team, at_home):
             GROUP BY p.player_id
         )
         SELECT p.player_id AS id, p.player_name AS name, p.fpl_position AS position,
-               s.fpl_points, s.fpl_price_end AS price, s.minutes AS season_minutes,
-               s.expected_goals AS xg, s.expected_assists AS xa,
+               s.fpl_points, s.fpl_price_end AS price, ps.minutes AS season_minutes,
+               ps.xg, ps.xa,
                r.rating, r.rated, r.starts, r.appearances, r.minutes, r.goals, r.assists
         FROM player_season_stats s JOIN players p USING (player_id)
         JOIN teams t ON t.team_name = s.team_name
+        JOIN player_seasons ps ON ps.player_id = s.player_id AND ps.season = s.season AND ps.is_season_view
         LEFT JOIN recent r ON r.player_id = s.player_id
-        WHERE s.season = :season AND t.matches_name = :team AND s.minutes > 0
+        WHERE s.season = :season AND t.matches_name = :team AND ps.minutes > 0
         ORDER BY r.rating DESC NULLS LAST, r.minutes DESC NULLS LAST, p.player_name
     """), {"team": team, "season": season, "ids": [g["match_id"] for g in games[:5]]}).mappings()
     result = {"season": summary(games), "recent": summary(games[:5]), "players": [dict(p) for p in players]}
@@ -364,7 +365,7 @@ def get_team(conn, team):
                 FROM sportmonks_transfers t
                 LEFT JOIN sportmonks_players p ON p.sportmonks_player_id = t.player
                 WHERE :team IN (t.src,t.dst) AND t.date BETWEEN :start AND :through
-                ORDER BY t.date DESC, t.name
+                ORDER BY t.date DESC, t.name, incoming DESC, other, fee, id, t.kind
             """), {"team": team, "start": datetime(int(s[:4]), 7, 1).date(), "through": through}).mappings()
             transfers.extend({**r, "season": s[2:].replace("-", "/")} for r in rows)
 
@@ -377,7 +378,7 @@ def get_team(conn, team):
         FROM raw_tm_transfers tr LEFT JOIN players p ON p.tm_player_id = tr.player_id
         WHERE :club IN (tr.from_club_id, tr.to_club_id)
           AND tr.transfer_season = ANY(:labels) AND tr.transfer_date <= CURRENT_DATE
-        ORDER BY tr.transfer_date DESC, tr.player_name
+        ORDER BY tr.transfer_date DESC, tr.player_name, incoming DESC, other, fee, id
     """), {"club": club["tm_club_id"], "labels": [s[2:].replace("-", "/") for s in seasons["seasons"] if s not in synced]}).mappings()
     transfers.extend(dict(r) for r in moves)
     preview = fixture_preview(conn, current, team, None)
@@ -511,9 +512,30 @@ def get_match(conn, home, away, on=None):
     }
 
 
-# A club's players this season (FPL stats), with each player's latest Transfermarkt value.
+# Raw player_id is a Transfermarkt ID. Keep positive observations only, with
+# the same highest-price tie break as valuation_data.load for duplicate dates.
+TM_PRICES = """
+    SELECT player_id AS tm_player_id, date AS value_date, market_value_in_eur AS market_value_eur
+    FROM raw_tm_valuations WHERE market_value_in_eur > 0 AND date <= CURRENT_DATE
+"""
+LATEST_PRICE = f"""
+    LEFT JOIN (
+        SELECT DISTINCT ON (tm_player_id) tm_player_id, market_value_eur, value_date
+        FROM ({TM_PRICES}) prices
+        ORDER BY tm_player_id, value_date DESC, market_value_eur DESC
+    ) v ON v.tm_player_id = p.tm_player_id
+"""
+
+
+# FPL supplies the roster. Use the same whole-season row as the profile, including
+# both clubs after a transfer. Keep registrations without appearances in the list.
+SEASON_VIEW = """
+        LEFT JOIN player_seasons ps ON ps.player_id = s.player_id AND ps.season = s.season AND ps.is_season_view
+"""
+
+
+# A club's players this season with each player's latest Transfermarkt value.
 # team is the short name used in season_schedule (e.g. "Man City"). Raises LookupError for an unknown team.
-# Values stop at June 2026, so new signings can have none: value_eur stays null, never zero.
 def get_squad(conn, team):
     club = conn.execute(text("SELECT team_name FROM teams WHERE matches_name = :t"), {"t": team}).scalar()
     if club is None:
@@ -522,19 +544,15 @@ def get_squad(conn, team):
     rows = conn.execute(text("""
         SELECT s.player_id, p.player_name, p.known_as, p.fpl_position, p.nationality,
                DATE_PART('year', AGE(CURRENT_DATE, p.birth_date))::int AS age,
-               s.starts, s.minutes, s.goals, s.assists, s.expected_goals, s.expected_assists,
-               s.clean_sheets, s.saves, s.fpl_points, s.fpl_price_end,
+               ps.starts, ps.minutes, ps.goals, ps.assists, ps.xg, ps.xa,
+               s.clean_sheets, ps.saves, s.fpl_points, s.fpl_price_end,
                v.market_value_eur, v.value_date, fc.forecast_eur
         FROM player_season_stats s
         JOIN players p USING (player_id)
-        LEFT JOIN LATERAL (
-            SELECT market_value_eur, value_date FROM player_values pv
-            WHERE pv.player_id = s.player_id ORDER BY value_date DESC LIMIT 1
-        ) v ON true
-        """ + _forecast_join(conn) + """
+        """ + SEASON_VIEW + LATEST_PRICE + _forecast_join(conn) + """
         WHERE s.season = :season AND s.team_name = :club
         ORDER BY CASE p.fpl_position WHEN 'GKP' THEN 1 WHEN 'DEF' THEN 2 WHEN 'MID' THEN 3 ELSE 4 END,
-                 s.minutes DESC NULLS LAST, p.player_name
+                 ps.minutes DESC NULLS LAST, p.player_name
     """), {"season": season, "club": club}).mappings().all()
     num = lambda v: float(v) if v is not None else None
     return {
@@ -552,8 +570,8 @@ def get_squad(conn, team):
             "minutes": r["minutes"],
             "goals": r["goals"],
             "assists": r["assists"],
-            "xg": num(r["expected_goals"]),
-            "xa": num(r["expected_assists"]),
+            "xg": _num(r["xg"], 2),
+            "xa": _num(r["xa"], 2),
             "clean_sheets": r["clean_sheets"],
             "saves": r["saves"],
             "fpl_points": r["fpl_points"],
@@ -579,16 +597,14 @@ def get_player_index(conn):
              "club": r["main_club"], "season": r["season"]} for r in rows]
 
 
-# Players directory: one row per player registered this season (FPL), with the Sportmonks
-# whole-season row for rating and mid-season moves, and the latest dated Transfermarkt value.
-# Values stop at June 2026, so they describe last season and stay null when missing.
+# One row per registered player, with season totals and the latest dated Transfermarkt value.
 def get_player_directory(conn):
     season = conn.execute(text("SELECT MAX(season) FROM player_season_stats")).scalar()
     rows = conn.execute(text("""
         SELECT s.player_id, p.player_name, p.known_as, p.fpl_position, p.nationality, p.fpl_code, img.image_path,
                DATE_PART('year', AGE(CURRENT_DATE, p.birth_date))::int AS age,
-               t.matches_name AS club, s.starts, s.minutes, s.goals, s.assists,
-               s.expected_goals, s.expected_assists, s.clean_sheets, s.fpl_points, s.fpl_price_end,
+               t.matches_name AS club, ps.starts, ps.minutes, ps.goals, ps.assists,
+               ps.xg, ps.xa, s.clean_sheets, s.fpl_points, s.fpl_price_end,
                ps.appearances, ps.rating, ps.position_group, ps.club AS club_path, ps.ranked,
                ps.shots_total, ps.successful_dribbles, ps.goals_per90, ps.key_passes, ps.big_chances_created,
                ps.pass_accuracy_pct, ps.tackles_won, ps.interceptions, ps.ball_recoveries, ps.duels_won,
@@ -598,14 +614,13 @@ def get_player_directory(conn):
         FROM player_season_stats s
         JOIN players p USING (player_id)
         LEFT JOIN teams t ON t.team_name = s.team_name
-        LEFT JOIN player_seasons ps ON ps.player_id = s.player_id AND ps.season = s.season AND ps.is_season_view
-        """ + SM_PHOTO + """
-        LEFT JOIN LATERAL (
-            SELECT market_value_eur, value_date FROM player_values pv
-            WHERE pv.player_id = s.player_id ORDER BY value_date DESC LIMIT 1
-        ) v ON true
+        """ + SEASON_VIEW + """
+        LEFT JOIN (
+            SELECT player_id, MAX(image_path) AS image_path FROM sportmonks_players GROUP BY player_id
+        ) img ON img.player_id = p.player_id
+        """ + LATEST_PRICE + """
         WHERE s.season = :season
-        ORDER BY s.fpl_points DESC NULLS LAST, s.minutes DESC NULLS LAST, p.player_name
+        ORDER BY s.fpl_points DESC NULLS LAST, ps.minutes DESC NULLS LAST, p.player_name
     """), {"season": season}).mappings().all()
     return {
         "season": season,
@@ -626,8 +641,8 @@ def get_player_directory(conn):
             "minutes": r["minutes"],
             "goals": r["goals"],
             "assists": r["assists"],
-            "xg": _num(r["expected_goals"], 2),
-            "xa": _num(r["expected_assists"], 2),
+            "xg": _num(r["xg"], 2),
+            "xa": _num(r["xa"], 2),
             "clean_sheets": r["clean_sheets"],
             "fpl_points": r["fpl_points"],
             "fpl_price": _num(r["fpl_price_end"], 1),
@@ -725,9 +740,10 @@ def get_player(conn, player_id):
         SELECT shirt_number FROM sportmonks_player_matches WHERE player_id = :id AND shirt_number IS NOT NULL
         ORDER BY kickoff_utc DESC LIMIT 1
     """), {"id": player_id}).scalar()
-    values = conn.execute(text("""
-        SELECT value_date, market_value_eur FROM player_values
-        WHERE player_id = :id AND market_value_eur IS NOT NULL ORDER BY value_date
+    values = conn.execute(text(f"""
+        SELECT value_date, MAX(market_value_eur) AS market_value_eur
+        FROM ({TM_PRICES}) prices JOIN players p USING (tm_player_id)
+        WHERE p.player_id = :id GROUP BY value_date ORDER BY value_date
     """), {"id": player_id}).mappings().all()
     latest_season = conn.execute(text("SELECT MAX(season) FROM player_seasons")).scalar()
     # Sportmonks keeps one row per match missed; a spell is one category + reason + start date.
@@ -886,15 +902,17 @@ def get_value_board(conn, limit=10, top_limit=5):
         ORDER BY v.price_eur DESC, v.forecast_eur DESC NULLS LAST
         LIMIT :top
     """), {"run": run, "top": top_limit}).mappings().all()
-    # Undervalued / Overvalued: performance value clearly above / below his price, the biggest gaps (as a ratio) first
+    # Rank by the euro gap to the nearest edge of the performance interval.
+    # Apply the ordering before LIMIT so the website gets the true top picks.
     labelled = {label: conn.execute(text(f"""
-        SELECT v.*, p.player_name, p.known_as, p.fpl_code, NULL AS image_path
+        SELECT v.*, p.player_name, p.known_as, p.fpl_code, NULL AS image_path, {gap} AS gap_eur
         FROM player_value_predictions v JOIN players p USING (player_id)
         WHERE v.run_at = :run AND v.kind = 'current' AND v.performance_label = :label
-        ORDER BY v.performance_eur::float / v.price_eur {order}
+        ORDER BY gap_eur DESC NULLS LAST, v.player_id
         LIMIT :top
     """), {"run": run, "label": label, "top": top_limit}).mappings().all()
-        for label, order in (("above", "DESC"), ("below", "ASC"))} if _has_labels(conn) else {"above": [], "below": []}
+        for label, gap in (("above", "v.performance_low_eur - v.price_eur"),
+                           ("below", "v.price_eur - v.performance_high_eur"))} if _has_labels(conn) else {"above": [], "below": []}
     as_of = conn.execute(text("SELECT MAX(as_of) FROM player_value_predictions WHERE run_at = :run AND kind = 'current'"),
                          {"run": run}).scalar()
     row = lambda r: {"id": r["player_id"], "name": r["player_name"], "short_name": r["known_as"] or r["player_name"],
@@ -902,8 +920,8 @@ def get_value_board(conn, limit=10, top_limit=5):
     return {
         "run_at": utc_iso(run), "as_of": _date(as_of),
         "top": [row(r) for r in top],
-        "undervalued": [row(r) for r in labelled["above"]],
-        "overvalued": [row(r) for r in labelled["below"]],
+        "undervalued": [dict(row(r), gap_eur=_int(r["gap_eur"])) for r in labelled["above"]],
+        "overvalued": [dict(row(r), gap_eur=_int(r["gap_eur"])) for r in labelled["below"]],
         "rising_stars": [row(r) for r in rows],
         "accuracy": _value_accuracy(conn, run),
     }
@@ -1063,7 +1081,7 @@ PLAYER_CARDS = [
     ("aerials_won_per90", "Aerial duels won per 90", "Defence", "aerials_won_per90", "per90", 1, ""),
     ("penalties_committed", "Penalties conceded", "Defence", "penalties_committed", "total", 0, ""),
     ("errors_leading_to_shot", "Errors leading to a shot", "Defence", "errors_leading_to_shot", "total", 0, ""),
-    ("clean_sheets", "Clean sheets", "Goalkeeping", "clean_sheets", "total", 0, "gk"),
+    ("clean_sheets", "FPL clean sheets", "Goalkeeping", "clean_sheets", "total", 0, "gk"),
     ("save_pct", "Save percentage", "Goalkeeping", "save_pct", "pct", 1, "gk"),
     ("saves_per90", "Saves per 90", "Goalkeeping", "saves_per90", "per90", 1, "gk"),
     ("goals_conceded_per90", "Goals conceded per 90", "Goalkeeping", "goals_conceded_per90", "per90", 2, "gk low"),

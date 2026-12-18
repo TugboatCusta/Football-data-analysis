@@ -4,6 +4,7 @@
 from datetime import date
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,6 +13,7 @@ from api import queries
 from api.db import engine
 
 app = FastAPI(title="Premier League Analytics API")
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 
 
 # Any database problem in an endpoint becomes a clear 503 instead of a crash
@@ -116,7 +118,7 @@ def match(home: str, away: str, date: date | None = None):
             raise HTTPException(status_code=404, detail=str(e))
 
 
-# A club's players this season with FPL stats and latest Transfermarkt value: ?team=Brentford
+# A club's current squad with season totals, FPL points and latest Transfermarkt values.
 @app.get("/squad")
 def squad(team: str):
     with engine.connect() as conn:
