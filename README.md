@@ -8,8 +8,11 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat&logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white)
 ![Scikit-learn](https://img.shields.io/badge/Scikit--learn-F7931E?style=flat&logo=scikitlearn&logoColor=white)
+[![Deployed on Vercel](https://img.shields.io/badge/Vercel-000000?style=flat&logo=vercel&logoColor=white)](https://fotgenie.vercel.app/)
 
 FotGenie is a data science and machine learning project exploring how well historical Premier League data can predict match outcomes and estimate player market values.
+
+**[Explore FotGenie ↗](https://fotgenie.vercel.app/)** · [Key Features](#key-features) · [Model Performance](#model-performance-and-evaluation) · [Getting Started](#getting-started)
 
 ## About the project
 
@@ -369,6 +372,22 @@ The web application runs independently of data collection and training. FastAPI 
 | Testing | Pytest | Automated tests and regression checks |
 | Containerisation | Docker, Docker Compose | Reproducible local application setup |
 
+### Deployment
+
+Vercel hosts FotGenie’s React website and FastAPI backend. The API reads football statistics and precomputed predictions from PostgreSQL on Neon, so visitors can explore the results without running the models locally.
+
+Data collection and model training run separately from the website. GitHub Actions supports scheduled and manual data refreshes, while Cloudflare R2 stores the working data privately.
+
+| Component | Service | Purpose |
+| --- | --- | --- |
+| Frontend | Vercel | Hosts the React application |
+| Backend | Vercel | Serves the FastAPI endpoints |
+| Database | Neon PostgreSQL | Stores statistics and precomputed predictions |
+| Data storage | Cloudflare R2 | Stores working datasets and database backups |
+| Automation | GitHub Actions | Refreshes data and publishes updates |
+
+See the [Deployment Guide](docs/DEPLOYMENT.md) for configuration and setup instructions.
+
 ### Reproducibility
 
 The project supports two local setups.
@@ -378,7 +397,11 @@ The project supports two local setups.
 
 ## Getting Started
 
-### Run the application with Docker
+### Explore the live application
+
+Visit **[FotGenie ↗](https://fotgenie.vercel.app/)** to explore match predictions, player valuations, club statistics and historical model performance. No installation or local database setup is required.
+
+### Run the application locally with Docker
 
 You’ll need [Git](https://git-scm.com/), [Docker Desktop](https://www.docker.com/products/docker-desktop/) with Docker Compose v2, and a copy of `website.dump` from the project maintainer. **The database snapshot is distributed separately from the repository.** It contains the statistics and precomputed predictions used by the demo.
 
@@ -433,23 +456,9 @@ Model training runs independently of the demo and requires a separate frozen tra
 
 ## Future Improvements
 
-### Data Engineering
-
-- Complete historical market valuation collection
-- Automate data collection and database updates
-- Expand coverage to other major European leagues
-- Build historical contract datasets
-
-### Machine Learning
-
-- Evaluate alternative algorithms such as XGBoost, LightGBM and neural networks
-- Explore position-specific player valuation models
-- Incorporate additional match prediction features
-- Explore exact scoreline prediction using Poisson regression
-- Improve probability calibration and prediction intervals
-- Implement model drift monitoring
-
-### Application Development
-
-- Introduce interactive player and team comparison tools
-- Expand historical data visualisations
+- Evaluate predictions against newly completed matches and published player valuations.
+- Expand historical data coverage across additional seasons.
+- Investigate goalkeeper-specific performance metrics.
+- Improve probability calibration and prediction intervals.
+- Test how well the models perform in other football leagues.
+- Monitor data quality and model performance over time.
