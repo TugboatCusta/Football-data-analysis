@@ -1,0 +1,15 @@
+# only the API and the website are needed online
+/Data
+/docs
+/docker
+/migrations
+/scripts
+/src
+/tests
+/training
+/snapshot
+/.local-backups
+/.github
+/requirements*.txt
+.env*
+!.env.example

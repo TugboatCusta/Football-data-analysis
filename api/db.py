@@ -21,4 +21,6 @@ engine = create_engine(
         database=os.getenv("PGDATABASE", "football"),
     ),
     pool_pre_ping=True,
+    # Neon's pooled address shares connections between requests, which breaks statements prepared on one of them
+    connect_args={"prepare_threshold": None},
 )

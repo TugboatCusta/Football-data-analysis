@@ -1,0 +1,15 @@
+# Used by Vercel only: the website's API needs far fewer packages than the data scripts in requirements.txt.
+[project]
+name = "fotgenie"
+version = "1.0.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "fastapi==0.168.0",
+    "sqlalchemy==2.1.10",
+    "psycopg[binary]==3.3.10",
+    "python-dotenv==1.2.4",
+    "tzdata==2026.6",
+]
+
+[tool.vercel]
+entrypoint = "api.online:app"
