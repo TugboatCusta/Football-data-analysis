@@ -70,6 +70,6 @@ class CloudTests(unittest.TestCase):
     def test_online_api_caching(self):
         from api.online import app
         with TestClient(app) as client:
-            self.assertIn("s-maxage=3600", client.get("/api/table").headers["cache-control"])
+            self.assertIn("s-maxage=300", client.get("/api/table").headers["cache-control"])
             for path in ("/api/health", "/api/player?id=999999", "/api/nonsense"):
                 self.assertEqual(client.get(path).headers["cache-control"], "no-store")

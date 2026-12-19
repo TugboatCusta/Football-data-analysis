@@ -75,7 +75,7 @@ GitHub pauses schedules after 60 days without activity in the repository; turn t
 3. Deploy. The first deployment is public straight away.
 4. Check the home page, a player page opened directly by its address, `/api/health`, and an address that doesn't exist.
 
-The API's answers are cached for up to an hour, so an update can take that long to appear.
+The API's answers are cached for about five minutes, so an update can take that long to appear.
 
 ## Working on your own computer afterwards
 
