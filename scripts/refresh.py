@@ -1,7 +1,8 @@
 # Refresh everything in one go: download this season's CSV from football-data.co.uk, then rebuild the tables in order.
 # Run it by hand when you want new results (nothing runs on app startup).
-# With no new matches, only refresh transfers unless --force is set. Sportmonks is also fetched when played matches
-# still lack its detailed stats, which happens after weeks without the Premier League in its free plan.
+# With no new matches, only refresh FPL fixtures and results, and transfers, unless --force is set. Sportmonks is also
+# fetched when played matches still lack its detailed stats, which happens after weeks without the Premier League in
+# its free plan.
 # --dry-run downloads and compares without saving the CSV or running anything.
 # --players also refreshes the player tables, contracts and value forecasts afterwards (even with no new matches).
 
@@ -19,12 +20,14 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_DIR / "Data" / "Premier-League" / "Matches"
 URL = "https://www.football-data.co.uk/mmz4281/{code}/E0.csv"
 
+# the site's scores and league table; FPL has results before football-data.co.uk does, so this runs every time
+FIXTURES = "src/matches/Load_fpl_fixtures.py"
 # order matters: each step reads the tables made by the ones before it
 MATCH_INPUTS = [
     "src/matches/Data-to-PostgreSQL.py",
     "src/matches/Form_and_features.py",
     "src/matches/Elo.py",
-    "src/matches/Load_fpl_fixtures.py",
+    FIXTURES,
 ]
 MATCH_OUTPUTS = [
     "src/matches/Predict_matches.py",
@@ -49,6 +52,8 @@ PLAYER_OUTPUTS = [
 def refresh_steps(matches, players, behind=False):
     if matches:
         yield from MATCH_INPUTS
+    else:
+        yield FIXTURES
     if players:
         yield from PLAYER_INPUTS
     if matches or players or behind:

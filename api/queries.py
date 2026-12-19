@@ -19,7 +19,7 @@ def count_matches(conn):
 
 
 # This season's gameweeks, all of them, grouped by gameweek; next_gameweek is the first not yet finished.
-# Scores only appear once FPL marks a match finished; postponed matches with no date are left out.
+# Scores only appear at full time (Load_fpl_fixtures.py sets finished); postponed matches with no date are left out.
 def get_fixtures(conn):
     next_gw = conn.execute(text(
         "SELECT MIN(gameweek) FROM season_schedule WHERE NOT finished AND gameweek IS NOT NULL"

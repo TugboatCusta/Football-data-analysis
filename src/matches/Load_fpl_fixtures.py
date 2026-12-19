@@ -47,6 +47,13 @@ def site_names(eng):
     return {fpl.strip(): row.matches_name for row in teams.itertuples() for fpl in row.fpl_names.split(";")}
 
 
+# FPL only sets finished once bonus points are added, hours after full time. finished_provisional is set at the final
+# whistle, so use it as soon as there's a score. A later correction comes in with the next refresh.
+def is_finished(raw):
+    scored = raw["team_h_score"].notna() & raw["team_a_score"].notna()
+    return raw["finished"].astype(bool) | (raw["finished_provisional"].astype(bool) & scored)
+
+
 def load_fixtures(names):
     fpl_teams = {t["id"]: t["name"] for t in get(FPL_TEAMS)["teams"]}
     raw = pd.DataFrame(get(FPL_FIXTURES))
@@ -68,7 +75,7 @@ def load_fixtures(names):
         "home_goals": raw["team_h_score"].astype("Int64"),
         "away_goals": raw["team_a_score"].astype("Int64"),
         "started": raw["started"].fillna(False).astype(bool),
-        "finished": raw["finished"].astype(bool),
+        "finished": is_finished(raw),
         "loaded_at": datetime.now(timezone.utc),
     }).sort_values(["gameweek", "kickoff_utc", "home_team"], na_position="last").reset_index(drop=True)
 
