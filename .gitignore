@@ -39,6 +39,7 @@ CLAUDE.local.md
 /AUDIT.md
 /DATABASE_AUDIT.md
 /README_VALUATION.md
+/docs/TEAM_STYLE_PLAN.md
 
 # Local backups, database exports and training artefacts
 *.dump

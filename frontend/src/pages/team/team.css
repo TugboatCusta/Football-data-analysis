@@ -32,6 +32,9 @@
 .tm-page select{border:1px solid var(--line);border-radius:20px;color:var(--text);background:var(--panel-2);padding:8px 12px;font:600 14px Barlow,sans-serif;cursor:pointer}
 .tm-head{padding:32px 30px;gap:24px;background:linear-gradient(110deg,color-mix(in srgb,var(--club) 13%,transparent),transparent 70%)}
 .tm-head .mx-crest .chip.crest{width:82px;height:82px}
+.tm-name{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;margin-bottom:10px}
+.tm-page .tm-name h1{margin:4px 0}
+.tm-style{font-size:16px}
 .tm-form{display:flex;gap:4px}
 .tm-form b,.tm-game>span:last-child{display:grid;place-items:center;border-radius:5px;width:23px;height:22px;color:#0b0c0e;font-size:12px}
 .tm-form b.L,.tm-game>span.L{color:white}

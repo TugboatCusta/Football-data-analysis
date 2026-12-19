@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { clubs } from "../../data/clubs.js";
 import { getJson } from "../../helpers/api.js";
+import { loadStyles } from "../../helpers/styles.js";
 import { playerUrl, teamUrl } from "../../helpers/nav.js";
 import { shortDay, kickTime, tzLabel } from "../../helpers/time.js";
 import Footer from "../../shared-components/Footer.jsx";
@@ -28,6 +29,7 @@ export default function HomePage({ searchRef, hidden = false }) {
       getJson("/fixtures", abort.signal),
       getJson("/table", abort.signal),
       getJson("/values?top=50&limit=50", abort.signal).catch(() => null),
+      loadStyles(), // before the rows draw, so the tags don't push them down; never fails
     ])
       .then(([fixtures, table, values]) => {
         if (abort.signal.aborted) return;

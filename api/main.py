@@ -62,6 +62,23 @@ def team(name: str):
             raise HTTPException(404, "Club not found")
 
 
+# Every club's style of play tags and the numbers behind them
+@app.get("/styles")
+def styles():
+    with engine.connect() as conn:
+        return queries.get_styles(conn)
+
+
+# One club's results, formations and past styles for its Style of play tab: ?name=Arsenal
+@app.get("/team/style")
+def team_style(name: str):
+    with engine.connect() as conn:
+        try:
+            return queries.get_team_style(conn, name)
+        except LookupError:
+            raise HTTPException(404, "Club not found")
+
+
 # Seasons the league page can show, newest first
 @app.get("/league/seasons")
 def league_seasons():

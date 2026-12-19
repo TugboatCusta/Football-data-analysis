@@ -2,6 +2,7 @@
 # main.py decides which URL calls which function.
 import json
 import math
+from collections import Counter, defaultdict
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
@@ -294,7 +295,7 @@ def fixture_preview(conn, season, team, at_home):
             "xg": average(values("xg")), "xga": average(values("xg", True)),
         }
 
-    players = conn.execute(text("""
+    rows = conn.execute(text("""
         WITH recent AS (
             SELECT p.player_id, COUNT(*) AS appearances, SUM(p.minutes_played) AS minutes,
                    ROUND(AVG(p.rating)::numeric, 2) AS rating, COUNT(p.rating) AS rated,
@@ -308,15 +309,18 @@ def fixture_preview(conn, season, team, at_home):
         SELECT p.player_id AS id, p.player_name AS name, p.fpl_position AS position,
                s.fpl_points, s.fpl_price_end AS price, ps.minutes AS season_minutes,
                ps.xg, ps.xa,
-               r.rating, r.rated, r.starts, r.appearances, r.minutes, r.goals, r.assists
+               r.rating, r.rated, r.starts, r.appearances, r.minutes, r.goals, r.assists, p.fpl_code, img.image_path
         FROM player_season_stats s JOIN players p USING (player_id)
         JOIN teams t ON t.team_name = s.team_name
         JOIN player_seasons ps ON ps.player_id = s.player_id AND ps.season = s.season AND ps.is_season_view
         LEFT JOIN recent r ON r.player_id = s.player_id
+        """ + SM_PHOTO + """
         WHERE s.season = :season AND t.matches_name = :team AND ps.minutes > 0
         ORDER BY r.rating DESC NULLS LAST, r.minutes DESC NULLS LAST, p.player_name
     """), {"team": team, "season": season, "ids": [g["match_id"] for g in games[:5]]}).mappings()
-    result = {"season": summary(games), "recent": summary(games[:5]), "players": [dict(p) for p in players]}
+    players = [{**{k: v for k, v in p.items() if k not in ("fpl_code", "image_path")},
+                "photos": _photos(p["fpl_code"], p["image_path"], True)} for p in rows]
+    result = {"season": summary(games), "recent": summary(games[:5]), "players": players}
     if at_home is None:
         result.update(home=summary([g for g in games if g["home"]]),
                       away=summary([g for g in games if not g["home"]]))
@@ -393,6 +397,289 @@ def get_team(conn, team):
     }
 
 
+# --- Style of play -------------------------------------------------------------------------------------------
+# Possession and passing are separate questions, so a club can have a tag for each.
+STYLE_SINCE = "2021-22"   # long passes weren't recorded properly in 2020-21
+STYLE_GAMES = 10          # fewer matches than this say too little
+STYLE_TOP = 6
+# tag: the number it uses, whether high or low earns it, and how far past the line a club must be to gain or lose it
+STYLE_RULES = {
+    "Possession": ("possession", 1, 0.5),
+    "Direct": ("long", 1, 0.2),
+    "Short": ("long", -1, 0.2),
+    "Crosses": ("crosses", 1, 0.1),
+}
+STYLE_SUMS = """COUNT(*) AS games, AVG(t.possession_pct)::float AS possession,
+    100.0 * SUM(t.long_passes) FILTER (WHERE t.passes > 0) / NULLIF(SUM(t.passes) FILTER (WHERE t.long_passes IS NOT NULL), 0) AS long,
+    100.0 * SUM(t.total_crosses) FILTER (WHERE t.passes > 0) / NULLIF(SUM(t.passes) FILTER (WHERE t.total_crosses IS NOT NULL), 0) AS crosses"""
+STYLE_TEAM = "CASE WHEN t.home_away = 'home' THEN m.home_team ELSE m.away_team END"
+
+
+# clubs: {name: {"possession": .., "long": .., "crosses": ..}}. With earlier tags, a club keeps or misses a tag
+# until it is clearly past the line, so near-ties don't swap tags every week.
+def _style_tags(clubs, before=None):
+    tags = {team: [] for team in clubs}
+    for tag, (key, sign, margin) in STYLE_RULES.items():
+        values = {team: sign * float(c[key]) for team, c in clubs.items() if c[key] is not None}
+        ranked = sorted(values, key=lambda team: (-values[team], team))
+        if len(ranked) <= STYLE_TOP:
+            continue
+        if before is None:
+            chosen = set(ranked[:STYLE_TOP])
+        else:
+            line = (values[ranked[STYLE_TOP - 1]] + values[ranked[STYLE_TOP]]) / 2
+            chosen = {team for team in ranked
+                      if values[team] > line + (-margin if tag in before.get(team, []) else margin)}
+        for team in chosen:
+            tags[team].append(tag)
+    return tags
+
+
+# "Mixed" is for clubs with no possession or passing tag; crossing is an extra on top
+def _with_mixed(tags):
+    main = [t for t in tags if t != "Crosses"] or ["Mixed"]
+    return main + [t for t in tags if t == "Crosses"]
+
+
+def _season_styles(conn, season):
+    rows = conn.execute(text(f"""
+        SELECT {STYLE_TEAM} AS team, COUNT(*) OVER (PARTITION BY {STYLE_TEAM} ORDER BY m.match_date, m.match_id) AS n,
+               t.possession_pct::float AS possession, t.long_passes AS lp, t.passes AS ps, t.total_crosses AS cr, a.won AS aerials
+        FROM sportmonks_team_matches t JOIN matches m ON m.match_id = t.match_id
+        -- both clubs' duels won, because the source's own total is recorded differently from season to season
+        LEFT JOIN (SELECT match_id, SUM(aerials_won) AS won FROM sportmonks_player_matches
+                   WHERE league = 'Premier League' AND season = :season GROUP BY match_id) a ON a.match_id = t.match_id
+        WHERE t.league = 'Premier League' AND t.season = :season
+        ORDER BY m.match_date, m.match_id, team
+    """), {"season": season}).mappings().all()
+    matches = defaultdict(list)
+    for r in rows:
+        matches[r["team"]].append(r)
+
+    def upto(n):
+        out = {}
+        for team, games in matches.items():
+            games = games[:n]
+            def share(key):
+                both = [(g[key], g["ps"]) for g in games if g[key] is not None and g["ps"]]
+                return 100 * float(sum(a for a, _ in both)) / float(sum(b for _, b in both)) if both else None
+            def mean(key):
+                known = [float(g[key]) for g in games if g[key] is not None]
+                return sum(known) / len(known) if known else None
+            out[team] = {"games": len(games), "possession": mean("possession"), "long": share("lp"),
+                         "crosses": share("cr"), "aerials": mean("aerials")}
+        return out
+
+    if not matches or min(map(len, matches.values())) < STYLE_GAMES:
+        return None
+    # replay the season, so today's tags depend only on the matches and not on when they were last worked out
+    tags = None
+    for n in range(STYLE_GAMES, max(map(len, matches.values())) + 1):
+        clubs = upto(n)
+        tags = _style_tags(clubs, tags)
+    return clubs, tags
+
+
+# Every club's tags and numbers: this season's once all clubs have played enough, last season's until then
+def get_styles(conn):
+    seasons = get_league_seasons(conn)
+    current, found, season = seasons["current"], None, None
+    for season in [s for s in seasons["seasons"] if s >= STYLE_SINCE][:2]:
+        found = _season_styles(conn, season)
+        if found:
+            break
+    if not found:
+        return {"season": None, "previous": False, "average": {}, "teams": {}}
+    clubs, tags = found
+    keys = ["possession", "long", "crosses", "aerials"]
+    known = {k: sorted((c[k] for c in clubs.values() if c[k] is not None), reverse=True) for k in keys}
+    # long balls beyond what this much possession usually goes with
+    pairs = [(c["possession"], c["long"]) for c in clubs.values() if c["possession"] is not None and c["long"] is not None]
+    extra = {}
+    if len(pairs) == len(clubs):
+        mx, my = (sum(p[i] for p in pairs) / len(pairs) for i in (0, 1))
+        slope = sum((x - mx) * (y - my) for x, y in pairs) / (sum((x - mx) ** 2 for x, _ in pairs) or 1)
+        extra = {team: c["long"] - my - slope * (c["possession"] - mx) for team, c in clubs.items()}
+    order = sorted(extra.values(), reverse=True)
+    return {
+        "season": season, "previous": season != current,
+        "average": {k: round(sum(v) / len(v), 1) if v else None for k, v in known.items()},
+        "teams": {team: {
+            "tags": _with_mixed(tags[team]), "games": c["games"],
+            **{k: None if c[k] is None else round(c[k], 1) for k in keys},
+            **{k + "_rank": None if c[k] is None else known[k].index(c[k]) + 1 for k in keys},
+            "extra_long_rank": order.index(extra[team]) + 1 if extra else None,
+        } for team, c in sorted(clubs.items())},
+    }
+
+
+# The most-used player in each position of a formation. Nobody can fill two positions, so this picks the eleven that
+# adds up to the most starts there; a tie goes to the player with more starts overall.
+def _usual_eleven(starts):
+    by_slot, total, latest = defaultdict(Counter), Counter(), {}
+    for s in starts:
+        who = s["player_id"] or -s["sportmonks_player_id"]
+        by_slot[s["slot"]][who] += 1
+        total[who] += 1
+        latest[who] = s
+    slots = sorted(by_slot)
+    if len(slots) != 11:
+        return None
+    # best total for each set of filled positions, adding one player at a time
+    best = {0: (0, ())}
+    for who in sorted(total):
+        grown = dict(best)
+        for filled, (score, picks) in best.items():
+            for i, slot in enumerate(slots):
+                n = by_slot[slot][who]
+                if not n or filled >> i & 1:
+                    continue
+                key, value = filled | 1 << i, score + 1000 * n + total[who]
+                if key not in grown or value > grown[key][0]:
+                    grown[key] = (value, (*picks, (slot, who)))
+        best = grown
+    full = best.get((1 << 11) - 1)
+    return full and [{
+        "slot": slot, "id": latest[who]["player_id"], "name": latest[who]["name"], "starts": by_slot[slot][who],
+        "photos": _photos(latest[who]["fpl_code"], latest[who]["image_path"], True),
+    } for slot, who in sorted(full[1])]
+
+
+# One club's matches and formations this season, and its tags in earlier seasons
+def get_team_style(conn, team):
+    if not conn.scalar(text("SELECT 1 FROM teams WHERE matches_name = :team"), {"team": team}):
+        raise LookupError(team)
+    current = get_current_season(conn)
+    matches = [dict(r) for r in conn.execute(text("""
+        SELECT m.match_id, m.match_date AS date, m.home_team = :team AS home,
+               CASE WHEN m.home_team = :team THEN m.away_team ELSE m.home_team END AS opponent,
+               CASE WHEN m.home_team = :team THEN m.home_goals ELSE m.away_goals END AS scored,
+               CASE WHEN m.home_team = :team THEN m.away_goals ELSE m.home_goals END AS conceded,
+               CASE WHEN m.home_team = :team THEN f.home_formation ELSE f.away_formation END AS formation
+        FROM matches m LEFT JOIN sportmonks_fixtures f ON f.match_id = m.match_id
+        WHERE m.season = :season AND :team IN (m.home_team, m.away_team) AND m.home_goals IS NOT NULL
+        ORDER BY m.match_date, m.match_id
+    """), {"team": team, "season": current}).mappings()]
+    formations = Counter(m["formation"] for m in matches if m["formation"]).most_common()
+    eleven = None
+    if formations:
+        ids = {m["match_id"]: m["home"] for m in matches if m["formation"] == formations[0][0]}
+        rows = conn.execute(text("""
+            SELECT pm.match_id, pm.home_away = 'home' AS home, pm.sportmonks_player_id, pm.player_id::integer AS player_id,
+                   pm.player_name AS name, pm.formation_field AS slot, pl.fpl_code, sp.image_path
+            FROM sportmonks_player_matches pm
+            LEFT JOIN players pl ON pl.player_id = pm.player_id
+            LEFT JOIN sportmonks_players sp USING (sportmonks_player_id)
+            WHERE pm.match_id = ANY(:ids) AND pm.league = 'Premier League' AND pm.starter AND pm.formation_field IS NOT NULL
+            ORDER BY pm.kickoff_utc, pm.match_id, pm.sportmonks_player_id
+        """), {"ids": list(ids)}).mappings().all()
+        own = [dict(r) for r in rows if r["home"] == ids[r["match_id"]]]
+        # places in a line count from the right for home teams and from the left for away teams; make them all read
+        # from the left, or the two sides of the pitch get mixed up
+        width = Counter((r["match_id"], r["slot"].split(":")[0]) for r in own)
+        for r in own:
+            line, place = r["slot"].split(":")
+            r["slot"] = f"{line}:{width[r['match_id'], line] + 1 - int(place) if r['home'] else place}"
+        eleven = _usual_eleven(own)
+
+    past = defaultdict(dict)
+    for r in conn.execute(text(f"""
+        SELECT t.season, {STYLE_TEAM} AS team, {STYLE_SUMS}
+        FROM sportmonks_team_matches t JOIN matches m ON m.match_id = t.match_id
+        WHERE t.league = 'Premier League' AND t.season >= :since AND t.season < :season GROUP BY 1, 2
+    """), {"since": STYLE_SINCE, "season": current}).mappings():
+        past[r["season"]][r["team"]] = r
+    played = conn.execute(text("""
+        SELECT DISTINCT season FROM matches WHERE season < :season AND :team IN (home_team, away_team) ORDER BY season DESC
+    """), {"season": current, "team": team}).scalars()
+    seasons = []
+    for season in played:
+        clubs = past.get(season, {})
+        own = clubs.get(team)
+        # seasons without usable numbers stay in the list as a gap
+        if not own or own["possession"] is None or own["long"] is None:
+            seasons.append({"season": season, "tags": None})
+            continue
+        longs = [float(c["long"]) for c in clubs.values() if c["long"] is not None]
+        tags = [t for t in _with_mixed(_style_tags(clubs)[team]) if t != "Crosses"]
+        seasons.append({"season": season, "tags": tags, "possession": round(own["possession"], 1),
+                        "long": round(float(own["long"]), 1), "long_average": round(sum(longs) / len(longs), 1)})
+    return {
+        "team": team, "season": current,
+        "matches": [{k: v for k, v in m.items() if k != "match_id"} for m in matches],
+        "formations": [{"shape": shape, "matches": n} for shape, n in formations], "eleven": eleven, "seasons": seasons,
+    }
+
+
+# Least squares: the weights that best turn each row of inputs into its target
+def _fit(rows, targets):
+    n = len(rows[0])
+    grid = [[sum(r[i] * r[j] for r in rows) for j in range(n)] + [sum(r[i] * y for r, y in zip(rows, targets))] for i in range(n)]
+    for i in range(n):
+        pivot = max(range(i, n), key=lambda k: abs(grid[k][i]))
+        grid[i], grid[pivot] = grid[pivot], grid[i]
+        for k in range(n):
+            if k != i:
+                by = grid[k][i] / grid[i][i]
+                grid[k] = [a - by * b for a, b in zip(grid[k], grid[i])]
+    return [grid[i][n] / grid[i][i] for i in range(n)]
+
+
+# Clubs whose possession or long balls in one match were far from what both clubs' usual styles and the venue point to.
+# "Far" is more than two standard deviations, about 1 match in 20. A red card changes the numbers on its own, so those
+# matches are never flagged.
+def get_played_differently(conn, match):
+    if match["season"] < STYLE_SINCE or match["home_reds"] or match["away_reds"]:
+        return []
+    # usual: the club's other matches that season
+    rows = conn.execute(text("""
+        WITH t AS (
+            SELECT season, match_id, home_away = 'home' AS home, possession_pct::float AS possession,
+                   (100.0 * long_passes / passes)::float AS long,
+                   CASE WHEN home_away = 'home' THEN m.home_team ELSE m.away_team END AS team
+            FROM sportmonks_team_matches s JOIN matches m USING (match_id, season)
+            WHERE s.league = 'Premier League' AND season >= :since AND passes > 0
+              AND possession_pct IS NOT NULL AND long_passes IS NOT NULL
+        ), u AS (
+            SELECT *, COUNT(*) OVER w - 1 AS others,
+                   (SUM(possession) OVER w - possession) / NULLIF(COUNT(*) OVER w - 1, 0) AS usual_possession,
+                   (SUM(long) OVER w - long) / NULLIF(COUNT(*) OVER w - 1, 0) AS usual_long
+            FROM t WINDOW w AS (PARTITION BY season, team)
+        )
+        SELECT a.match_id, a.home, a.team, a.possession, a.long, a.usual_possession, a.usual_long,
+               b.usual_possession AS their_possession, b.usual_long AS their_long
+        FROM u a JOIN u b ON b.match_id = a.match_id AND b.home <> a.home
+        WHERE LEAST(a.others, b.others) >= :least
+        ORDER BY a.match_id, a.home DESC
+    """), {"since": STYLE_SINCE, "least": STYLE_GAMES - 1}).mappings().all()
+    own = [i for i, r in enumerate(rows) if r["match_id"] == match["match_id"]]
+    if not own:
+        return []
+    inputs = [(1.0, r["usual_possession"], r["their_possession"], r["usual_long"], r["their_long"], float(r["home"])) for r in rows]
+    found = {i: {} for i in own}
+    for key in ("possession", "long"):
+        weights = _fit(inputs, [r[key] for r in rows])
+        expected = [sum(w * x for w, x in zip(weights, line)) for line in inputs]
+        spread = math.sqrt(sum((r[key] - e) ** 2 for r, e in zip(rows, expected)) / len(rows))
+        for i in own:
+            found[i][key] = {"value": round(rows[i][key], 1), "usual": round(rows[i]["usual_" + key], 1),
+                             "expected": round(expected[i], 1), "flag": abs(rows[i][key] - expected[i]) > 2 * spread}
+    out = []
+    for i in own:
+        if not any(v["flag"] for v in found[i].values()):
+            continue
+        shapes = conn.execute(text("""
+            SELECT m.match_id, CASE WHEN m.home_team = :team THEN f.home_formation ELSE f.away_formation END AS shape
+            FROM sportmonks_fixtures f JOIN matches m USING (match_id)
+            WHERE m.season = :season AND :team IN (m.home_team, m.away_team) ORDER BY m.match_date, m.match_id
+        """), {"team": rows[i]["team"], "season": match["season"]}).all()
+        usual = Counter(s for _, s in shapes if s).most_common(1)
+        out.append({"team": rows[i]["team"], **found[i],
+                    "formation": next((s for n, s in shapes if n == match["match_id"]), None),
+                    "usual_formation": usual[0][0] if usual else None})
+    return out
+
+
 def get_match(conn, home, away, on=None):
     """Look up the current fixture or an earlier meeting by match date."""
     # this season's fixture; with a date, only if it was played within a day of it (UK date v UTC date)
@@ -456,12 +743,14 @@ def get_match(conn, home, away, on=None):
 
     stats = None
     report = {"players": [], "events": []}
+    different = []
     if fx["finished"] and before:
         s = conn.execute(text("""
             SELECT * FROM matches WHERE home_team = :h AND away_team = :a AND match_date = :d
         """), {"h": home, "a": away, "d": before}).mappings().first()
         if s:
             report = match_report(conn, s["match_id"])
+            different = get_played_differently(conn, s)
             num = lambda v: float(v) if v is not None else None  # xG is missing before 2022-23: stays null
             stats = {
                 "half_time": [s["ht_home_goals"], s["ht_away_goals"]],
@@ -508,6 +797,7 @@ def get_match(conn, home, away, on=None):
             "home_goals": m["home_goals"], "away_goals": m["away_goals"],
         } for m in meetings],
         "stats": stats,
+        "played_differently": different,
         **report,
     }
 

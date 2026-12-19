@@ -1,0 +1,26 @@
+/* style of play tags, such as Possession-based */
+.tag,.matches-hub .tag{display:inline-flex;align-items:center;min-height:26px;padding:0 10px;border-radius:999px;background:var(--control);border:1px solid #3a4049;color:var(--text);font:600 13px/1 Barlow,sans-serif;white-space:nowrap}
+button.tag{position:relative;cursor:help;transition:background-color .15s}
+button.tag::after{content:"";position:absolute;inset:-8px -2px}
+button.tag:hover,.matches-hub button.tag:hover{background:var(--control-hover)}
+/* last season's, until clubs have played enough this season */
+.tag.old{border-style:dashed}
+.tags{display:inline-flex;flex-wrap:wrap;gap:5px}
+
+/* tags under the club name in the home page's fixture rows, lined up with the crest */
+.fx-club{display:flex;flex-direction:column;gap:5px;min-width:0}
+.fx-club .team{max-width:100%}
+.fx-club .tags{gap:4px}
+.fx-club .tag{min-height:22px;padding:0 7px;font-size:12px}
+.fx-club .tag::after{inset:-2px -2px -9px}
+.fx .h .fx-club{align-items:flex-end}
+.fx .a .fx-club{align-items:flex-start}
+.fx .h .fx-club .tags{justify-content:flex-end}
+@container (max-width:570px){
+  .fx-club{flex:1 1 0}
+  .fx-exp .fx-club .team{flex:none;align-self:auto}
+}
+@container (max-width:390px){
+  .fx :is(.h,.a) .fx-club{align-items:center}
+  .fx :is(.h,.a) .fx-club .tags{justify-content:center}
+}

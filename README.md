@@ -263,7 +263,7 @@ The 900-minute and €5 million thresholds apply only to the extra correction. P
 
 For example, a €20m price and a €25m–€35m performance range give a gap of €5m, which sets the player’s place in the list.
 
-The lists show each player’s market price and likely next price. Selecting a player also shows the performance value and its range, which is a rough guide and not a price. **Mixed signal** marks a player whose next-price forecast doesn’t support the label.
+The lists show each player’s market price, the performance range behind the label (“Plays like €23–67m”) and the likely next price. The range is a rough guide and not a price. Selecting a player also shows the performance value itself. **Mixed signal** marks a player whose next-price forecast doesn’t support the label.
 
 ### Model Training and Validation
 

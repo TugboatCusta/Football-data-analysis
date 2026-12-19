@@ -126,7 +126,7 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
                 <div className="fx fx-exp" key={m.home_team + m.away_team}>
                   <span className="h">
                     {m.finished && <ResultBadge team={m.home_team} scored={m.home_goals} conceded={m.away_goals} />}
-                    <FixtureTeam team={m.home_team} home />
+                    <FixtureTeam team={m.home_team} home tags={!m.finished} />
                   </span>
                   {/* the score only shows once the match is finished; until then the kick-off time */}
                   <a className={`mid fx-time${m.finished ? " score" : ""}`} href={matchUrl(m.home_team, m.away_team)} onClick={onLink}
@@ -135,7 +135,7 @@ export default function FixturesPanel({ gameweeks, nextGw }) {
                     {NOTES[matchPhase(m, now)] && <small className="fx-note">{NOTES[matchPhase(m, now)]}</small>}
                   </a>
                   <span className="a">
-                    <FixtureTeam team={m.away_team} />
+                    <FixtureTeam team={m.away_team} tags={!m.finished} />
                     {m.finished && <ResultBadge team={m.away_team} scored={m.away_goals} conceded={m.home_goals} />}
                   </span>
                 </div>

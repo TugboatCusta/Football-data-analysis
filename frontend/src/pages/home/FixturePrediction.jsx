@@ -31,9 +31,9 @@ export default function FixturePrediction({ m, p, time, note }) {
       {/* Only the arrow expands the forecast. Clubs and kickoff have separate destinations. */}
       <div className="fx-row">
         <div className="fx fx-exp">
-          <span className="h"><Chance side="Home" value={display[0]} on={p.pick === "H"} /><FixtureTeam team={m.home_team} home /></span>
+          <span className="h"><Chance side="Home" value={display[0]} on={p.pick === "H"} /><FixtureTeam team={m.home_team} home tags /></span>
           <a className="mid fx-time" href={matchUrl(m.home_team, m.away_team)} onClick={onLink} aria-label={`${time}${note ? `, ${note}` : ""}, match page, ${m.home_team} v ${m.away_team}`}>{time}{note && <small className="fx-note">{note}</small>}</a>
-          <span className="a"><FixtureTeam team={m.away_team} /><Chance side="Away" value={display[2]} on={p.pick === "A"} /></span>
+          <span className="a"><FixtureTeam team={m.away_team} tags /><Chance side="Away" value={display[2]} on={p.pick === "A"} /></span>
           <button className="fx-open" aria-expanded={open} aria-controls={id} aria-label={`Genie detail, ${m.home_team} v ${m.away_team}`} onClick={() => setOpen(o => !o)}>
             <ChevronDown className="chev" size={16} strokeWidth={2.2} aria-hidden="true" />
           </button>

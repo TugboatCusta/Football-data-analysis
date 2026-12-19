@@ -5,7 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
-from api import main
+from api import main, queries
 
 
 class PremierLeagueTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class PremierLeagueTests(unittest.TestCase):
                 self.assertGreaterEqual(gap, 0)
                 self.assertGreaterEqual(row["minutes"], 450)
                 self.assertTrue(row["price_date"])
-                # the list leads with the next price, so every labelled player needs one
+                # the list shows the next price, so every labelled player needs one
                 self.assertGreater(row["forecast_eur"], 0)
             self.assertEqual(rows, sorted(rows, key=lambda row: (-row["gap_eur"], row["id"])))
 
@@ -68,6 +68,9 @@ class PremierLeagueTests(unittest.TestCase):
             game = next(g for g in games if g["finished"] == finished)
             match = self.get("match", home=game["home_team"], away=game["away_team"])
             self.assertEqual(match["finished"], finished)
+            if not finished:
+                for side in ("home", "away"):
+                    self.assertTrue(all(p["photos"] for p in match[side]["preview"]["players"] if p["rated"]))
             if finished:
                 self.assertEqual(match["score"], [game["home_goals"], game["away_goals"]])
 
@@ -84,6 +87,7 @@ class PremierLeagueTests(unittest.TestCase):
                 self.assertEqual(len(games), 38)
                 self.assertEqual(sum(g["finished"] for g in games), row["played"])
                 self.assertEqual(club["squad"], self.get("squad", team=team))
+                self.assertTrue(all(p["photos"] for p in club["leaders"]))
                 for player in club["squad"]["players"]:
                     for field in ("minutes", "starts", "goals", "assists", "xg", "xa", "saves", "fpl_points"):
                         self.assertEqual(player[field], directory[player["id"]][field], (player["name"], field))
@@ -110,6 +114,74 @@ class PremierLeagueTests(unittest.TestCase):
                 for field in ("xg", "xa", "goals_per90"):
                     value = row[field]
                     self.assertEqual(player[field], None if value is None else round(float(value), 2), field)
+
+    def test_styles(self):
+        styles = self.get("styles")
+        self.assertEqual(len(styles["teams"]), 20)
+        for team, t in styles["teams"].items():
+            with self.subTest(team=team):
+                main = [k for k in t["tags"] if k != "Crosses"]
+                self.assertTrue(main)
+                self.assertFalse({"Direct", "Short"} <= set(main))
+                self.assertTrue(main == ["Mixed"] or "Mixed" not in main)
+                self.assertGreaterEqual(t["games"], 10)
+        for key in ("possession", "long", "crosses", "aerials"):
+            values = [t[key] for t in styles["teams"].values()]
+            self.assertTrue(min(values) < styles["average"][key] < max(values), key)
+
+    def test_club_style(self):
+        table = self.get("table")
+        for row in table:
+            with self.subTest(team=row["team"]):
+                d = self.get("team/style", name=row["team"])
+                fixtures = [g for g in self.get("team", name=row["team"])["fixtures"] if g["season"] == d["season"] and g["finished"]]
+                want = {(g["date"], g["away"] if g["home"] == row["team"] else g["home"]) for g in fixtures}
+                self.assertTrue({(m["date"], m["opponent"]) for m in d["matches"]} <= want)
+                self.assertEqual(sum(f["matches"] for f in d["formations"]), sum(m["formation"] is not None for m in d["matches"]))
+                self.assertEqual(len({p["id"] or p["name"] for p in d["eleven"]}), 11)
+                self.assertLessEqual(max(p["starts"] for p in d["eleven"]), d["formations"][0]["matches"])
+                for s in d["seasons"]:
+                    # long balls weren't recorded properly that season, so it's a gap and never a zero
+                    self.assertEqual(s["tags"] is None, s["season"] == "2020-21")
+        # a left-back and a right-back who have started there all season must not swap sides between home and away
+        places = {p["name"]: p["slot"] for p in self.get("team/style", name="Liverpool")["eleven"]}
+        self.assertEqual(places.get("Milos Kerkez", "2:1"), "2:1")
+        self.get("team/style", 404, name="Unknown FC")
+
+    def test_played_differently(self):
+        find = lambda **q: self.get("match", **q)
+        match = find(home="Nott'm Forest", away="Man City", date="2026-11-07")
+        forest = next(x for x in match["played_differently"] if x["team"] == "Nott'm Forest")
+        self.assertTrue(forest["possession"]["flag"] and forest["possession"]["value"] < forest["possession"]["expected"])
+        self.assertTrue(forest["long"]["flag"] and forest["long"]["value"] > forest["long"]["expected"])
+        with main.engine.connect() as conn:
+            red = conn.exec_driver_sql("""SELECT home_team AS home, away_team AS away, match_date::text AS date FROM matches
+                WHERE season = '2025-26' AND home_reds + away_reds > 0 ORDER BY match_date LIMIT 3""").mappings().all()
+            old = conn.exec_driver_sql("""SELECT home_team AS home, away_team AS away, match_date::text AS date FROM matches
+                WHERE season = '2020-21' ORDER BY match_date LIMIT 1""").mappings().one()
+        for q in [*red, old]:
+            self.assertEqual(find(**q)["played_differently"], [])
+        self.assertAlmostEqual(queries._fit([(1, 0), (1, 1), (1, 2)], [1, 3, 5])[1], 2)
+
+    def test_style_rules(self):
+        clubs = {f"C{i}": {"possession": 60 - i, "long": 10 + i, "crosses": 4} for i in range(20)}
+        tags = queries._style_tags(clubs)
+        self.assertEqual([t for t in clubs if "Possession" in tags[t]], [f"C{i}" for i in range(6)])
+        # C6 edges past C5: not clearly, so both keep what they had; then clearly, so they swap
+        close = {**clubs, "C5": {**clubs["C5"], "possession": 54.4}, "C6": {**clubs["C6"], "possession": 54.8}}
+        self.assertEqual("Possession" in queries._style_tags(close, tags)["C5"], True)
+        self.assertEqual("Possession" in queries._style_tags(close, tags)["C6"], False)
+        clear = {**clubs, "C5": {**clubs["C5"], "possession": 53}, "C6": {**clubs["C6"], "possession": 56}}
+        self.assertEqual("Possession" in queries._style_tags(clear, tags)["C5"], False)
+        self.assertEqual("Possession" in queries._style_tags(clear, tags)["C6"], True)
+
+    def test_styles_before_ten_matches(self):
+        real = queries._season_styles
+        current = self.get("league/seasons")["current"]
+        with patch.object(queries, "_season_styles", lambda conn, s: None if s == current else real(conn, s)):
+            styles = self.get("styles")
+        self.assertTrue(styles["previous"])
+        self.assertLess(styles["season"], current)
 
     def test_league_and_player(self):
         seasons = self.get("league/seasons")

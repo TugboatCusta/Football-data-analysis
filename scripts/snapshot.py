@@ -91,7 +91,9 @@ def compare(target, trimmed=False):
             season = check("/league/seasons")["current"]
             for team in check("/table"):
                 check("/team", name=team["team"])
+                check("/team/style", name=team["team"])
                 check("/squad", team=team["team"])
+            check("/styles")
             for view in ("home", "away", "last5"):
                 check("/table", view=view)
             check("/leaders/players")

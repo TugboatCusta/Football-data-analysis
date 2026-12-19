@@ -9,11 +9,17 @@ import Footer from "../../shared-components/Footer.jsx";
 import { SquadTable } from "../match/Squads.jsx";
 import { Options, Portrait } from "../match/Report.jsx";
 import LeagueTable from "../league/LeagueTable.jsx";
+import StyleTags from "../../shared-components/StyleTags.jsx";
+import useStyles from "../../helpers/styles.js";
+import StyleTab from "./style/StyleTab.jsx";
+import { headline } from "./style/headline.js";
 import "./team.css";
 import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 
-const tabs=["Overview","Fixtures","Squad","Stats","Standings","Transfers","History"];
+const tabs=["Overview","Style of play","Fixtures","Squad","Stats","Standings","Transfers","History"];
 const names=Object.keys(clubs).sort();
+// "Style of play" is ?tab=style-of-play
+const slug=tab=>tab.toLowerCase().replaceAll(" ","-");
 const signed=n=>n>0?"+"+n:String(n);
 const fee=n=>n==null?"Unknown":euros(n);
 const currency=new Intl.NumberFormat("en-GB",{style:"currency",currency:"EUR",maximumFractionDigits:0});
@@ -65,6 +71,7 @@ function Game({g,team}){
 }
 
 function Overview({data:d,show}){
+  const style=useStyles()?.teams[d.team];
   const current=d.fixtures.filter(g=>g.season===d.season);
   const upcoming=current.filter(g=>!g.finished);
   const recent=current.filter(g=>g.finished).slice(-5).reverse();
@@ -88,6 +95,10 @@ function Overview({data:d,show}){
       <div className="rp-block">{heading("Season record","Stats")}
         {d.stats.Season && <MetricRow items={[["Wins",d.stats.Season.wins],["Draws",d.stats.Season.draws],["Losses",d.stats.Season.losses]]}/>}
       </div>
+      {/* last, so nothing below it moves when the styles arrive */}
+      {style && <div className="rp-block">{heading("Style of play","Style of play")}
+        <p className="tm-style">{headline(d.team,style.tags)}</p>
+      </div>}
     </section>
   </div>;
 }
@@ -181,24 +192,26 @@ function Profile({team}){
   const d=useData("/team?"+new URLSearchParams({name:team}));
   const [section,setSection]=useState(()=>{
     const requested=new URLSearchParams(location.search).get("tab");
-    return [...tabs,"Results"].find(t=>t.toLowerCase()===requested) ?? "Overview";
+    return [...tabs,"Results"].find(t=>slug(t)===requested) ?? "Overview";
   });
   const show=next=>{
     const url=new URL(location.href);
     if(next==="Overview") url.searchParams.delete("tab");
-    else url.searchParams.set("tab",next.toLowerCase());
+    else url.searchParams.set("tab",slug(next));
     history.replaceState(history.state,"",url);
     setSection(next);
   };
   const tab=section==="Results"?"Fixtures":section;
+  // fetched once the page is up, not when the tab opens, so the tab opens on its content and not on "Loading…"
+  const league=useData(d.team && "/styles"),club=useData(d.team && "/team/style?"+new URLSearchParams({name:d.team}));
   if(!d.team) return d;
   const row=d.history.find(r=>r.season===d.season);
-  const panels={Overview:<Overview data={d} show={show}/>,Fixtures:<Fixtures data={d} initial={section==="Results"?"Results":"Upcoming"}/>,Squad:<div className="sq-wrap"><SquadTable squad={d.squad}/></div>,
+  const panels={Overview:<Overview data={d} show={show}/>,"Style of play":!league.teams?league:club.team?<StyleTab styles={league} d={club}/>:club,Fixtures:<Fixtures data={d} initial={section==="Results"?"Results":"Upcoming"}/>,Squad:<div className="sq-wrap"><SquadTable squad={d.squad}/></div>,
     Stats:<Stats data={d}/>,Standings:<Standings data={d}/>,Transfers:<Transfers data={d}/>,History:<History data={d}/>};
   return <div className="mx-panel report" style={{"--club":clubs[team]?.[1]??"#36d27a"}}>
     <header className="tm-head">
       <span className="mx-crest"><ClubBadge team={team}/></span>
-      <div><small>Premier League · {d.season}</small><h1>{d.club}</h1>
+      <div><small>Premier League · {d.season}</small><div className="tm-name"><h1>{d.club}</h1><StyleTags team={d.team} full/></div>
         <div className="tm-form" aria-label="Last five, oldest first">{[...(row?.form??"")].map((v,i)=><b key={i} className={v}>{v}</b>)}</div>
       </div>
       {row && <MetricRow items={[["Rank",row.position],["Played",row.played],["GD",signed(row.goal_difference)],["Points",row.points]]}/>}
@@ -213,7 +226,7 @@ export default function TeamPage(){
   function switchClub(club){
     const params=new URLSearchParams({name:club});
     const tab=new URLSearchParams(location.search).get("tab");
-    if([...tabs,"Results"].some(t=>t.toLowerCase()===tab)) params.set("tab",tab);
+    if([...tabs,"Results"].some(t=>slug(t)===tab)) params.set("tab",tab);
     navigate("/team?"+params);
   }
   const returnUrl=name && (history.state?.homeReturn || history.state?.matchReturn);

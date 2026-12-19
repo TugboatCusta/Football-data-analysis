@@ -3,6 +3,7 @@ import { ArrowRight, ArrowRightLeft, Trophy, MonitorPlay, CircleDot, Goal, UserR
 import { playerUrl, onLink } from "../../helpers/nav.js";
 import { pairColours } from "../../helpers/clubColours.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
+import PlayedDifferently from "./PlayedDifferently.jsx";
 import PlayerPhoto from "../../shared-components/PlayerPhoto.jsx";
 import { StatsCompare, Meetings, FormStrip } from "./MatchParts.jsx";
 import "./report.css";
@@ -230,6 +231,7 @@ export function Report({m,tab,open}) {
       </div>
       <section className="rp-block">{heading("Match stats","stats")}<StatsCompare m={m} compact/></section>
       <MatchContext m={m}/>
+      <PlayedDifferently list={m.played_differently}/>
       <section className="rp-block"><h3 className="mx-h">Last five before kick-off</h3><FormStrip m={m}/></section>
     </>,
     timeline:<Timeline m={m}/>,lineups:<Lineups m={m}/>,stats:<Statistics m={m}/>,players:<Players m={m}/>,h2h:<History m={m}/>

@@ -74,6 +74,13 @@
   .mh-clubs .mh-time{font:700 30px var(--cond);margin-top:9px}
   .mh-clubs small{font:500 12px Barlow;display:block;margin-top:4px}
   .mh-part{border-top:1px solid var(--line);padding-top:18px;margin-top:20px}
+  .mh-styles{display:flex;justify-content:space-between;gap:12px;margin-top:14px}
+  .mh-styles>div{display:grid;gap:8px;justify-items:start;align-content:start}
+  .mh-styles>div:last-child{justify-items:end;text-align:right}
+  .mh-styles>div:last-child .tags{justify-content:flex-end}
+  .mh-styles small,.mh-mean{font-size:13px;color:var(--muted)}
+  .mh-styles small span{display:block}
+  .mh-mean{display:block;margin-top:12px;text-align:center}
   .mh-part .mh-segments i{height:8px}
   .mh-part .mh-segments{margin:12px 0 10px}
   .mh-big{display:flex;justify-content:space-between;text-align:center}

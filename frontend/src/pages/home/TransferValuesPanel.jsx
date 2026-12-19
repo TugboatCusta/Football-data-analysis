@@ -35,7 +35,7 @@ function commonDate(players) {
 }
 
 // swap is "" on first load, "swap" for a filter switch, "next" / "prev" for a page turn; start numbers the ranks
-function Rows({ players, pricesFrom, detail, onOpen, swap = "", start = 0 }) {
+function Rows({ players, pricesFrom, detail, under, onOpen, swap = "", start = 0 }) {
   return (
     <ol className={swap ? `vals vals-swap vals-${swap}` : "vals"}>
       {players.map((p, i) => (
@@ -47,6 +47,7 @@ function Rows({ players, pricesFrom, detail, onOpen, swap = "", start = 0 }) {
               <b>{p.name}</b>
               <span className="val-club">{p.club} · {p.age != null ? Math.floor(p.age) : "—"}{p.minutes < 900 && ` · Only ${p.minutes} mins`}</span>
               {p.price_date && p.price_date !== pricesFrom && <span className="val-club">Price from {dayMonthYear(p.price_date)}</span>}
+              {under?.(p)}
             </span>
             {detail(p)}
           </button>
@@ -91,12 +92,17 @@ function Pager({ page, size, total, label, onPage }) {
   );
 }
 
-// market price to the likely next price; the performance value behind the label is in the popup
-const compare = p => (
-  <span className="eur">
-    <span className="val-pair">{euros(p.price_eur)} <span aria-hidden="true">→</span><span className="visually-hidden">market price, </span> <b>{estimate(p.forecast_eur)}</b></span>
-    <small>likely next price</small>
-    {mixedSignal(p) && <span className="val-tag">Mixed signal</span>}
+// the market price on the right; what the label rests on, and the next price, run under the name
+const price = p => <span className="eur"><b>{euros(p.price_eur)}</b><small>price</small>{mixedSignal(p) && <span className="val-tag">Mixed signal</span>}</span>;
+// "€23–67m"; keeps both units when they differ, as in "€400k–€1.2m"
+const range = (low, high) => {
+  const [a, b] = [estimate(low), estimate(high)];
+  return a.at(-1) === b.at(-1) ? `${a.slice(0, -1)}–${b.slice(1)}` : `${a}–${b}`;
+};
+const reason = p => (
+  <span className="val-why">
+    <span>Plays like <b className={p.performance_label === "above" ? "up" : "down"}>{range(p.performance_low_eur, p.performance_high_eur)}</b></span>
+    <small>Next price likely {estimate(p.forecast_eur)}</small>
   </span>
 );
 
@@ -104,7 +110,7 @@ const forecast = p => (
   <span className="eur">{euros(p.price_eur)}<small className="up">Next {estimate(p.forecast_eur)} · {change(p.forecast_eur, p.price_eur)}</small></span>
 );
 
-// Undervalued and overvalued players (gated labels) with their likely next price, and the rising stars.
+// Undervalued and overvalued players (gated labels) with the performance range behind the label, and the rising stars.
 // A row opens a popup with the player's full value outlook. values is the /values response.
 export default function TransferValuesPanel({ values }) {
   const dialog = useRef(null);
@@ -133,7 +139,7 @@ export default function TransferValuesPanel({ values }) {
       <Filter value={filter} onPick={k => { setFilter(k); setPage(p => ({ ...p, labelled: 0 })); setMove(m => ({ ...m, labelled: "swap" })); }} />
       <div className="val-page" ref={labelledBox}>
         {labelled.length
-          ? <Rows key={`${filter}-${page.labelled}`} swap={move.labelled} start={page.labelled * SHOWN} players={labelled} pricesFrom={pricesFrom} detail={compare} onOpen={setOpen} />
+          ? <Rows key={`${filter}-${page.labelled}`} swap={move.labelled} start={page.labelled * SHOWN} players={labelled} pricesFrom={pricesFrom} detail={price} under={reason} onOpen={setOpen} />
           : <p className="val-none">No player stands out right now.</p>}
       </div>
       <Pager page={page.labelled} size={SHOWN} total={all.length} label={filter === "undervalued" ? "Undervalued" : "Overvalued"} onPage={turn("labelled")} />

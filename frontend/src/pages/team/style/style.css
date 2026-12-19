@@ -1,0 +1,161 @@
+/* the team page's Style of play tab */
+
+/* match pop-up: result and date, then the score as it would read on a scoreboard */
+.hint.wide{max-width:min(300px,calc(100vw - 24px));min-width:230px}
+.gm-top{display:flex;justify-content:space-between;gap:16px}
+.gm-top b{font-weight:600;color:var(--text)}
+.gm-score{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;margin:12px 0;text-align:center;color:var(--text);font-weight:500}
+.gm-score span{display:grid;justify-items:center;gap:6px;line-height:1.2}
+.gm-score .chip.crest{width:34px;height:34px;margin:0}
+.gm .gm-score strong{font:700 28px/1 var(--cond);color:var(--text)}
+.gm small{display:block;padding-top:9px;border-top:1px solid #343940;text-align:center;font-size:12px}
+
+/* the answer, a picture, then the full numbers */
+.tm-page .sp :is(h2,h3){font:600 18px/1.3 Barlow,sans-serif}
+.sp-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:44px}
+.sp-top>section{min-width:0}
+.sp-answer{font:600 clamp(25px,3vw,32px)/1.2 var(--cond);margin:10px 0 20px;text-wrap:balance}
+.sp-facts{list-style:none;display:grid;gap:14px;margin-bottom:18px}
+.sp-facts strong{display:block;font-size:17px;font-weight:600}
+.sp-facts span{color:var(--muted);font-size:15px}
+
+.sm{margin:12px 0 8px}
+.sm-grid{display:grid;grid-template-columns:18px 30px minmax(0,1fr);column-gap:6px}
+.sm-plot{position:relative;grid-column:3;border-radius:10px;background:var(--table)}
+.sm-title-y,.sm-title-x{font-size:13px;font-weight:600;color:var(--text);text-align:center}
+.sm-title-y{writing-mode:vertical-rl;rotate:180deg}
+.sm-title-x{grid-column:3}
+.sm-ticks-y,.sm-ticks-x{position:relative;font-size:12px;line-height:16px;color:var(--muted)}
+.sm-ticks-x{grid-column:3;height:22px}
+.sm-ticks-y span{position:absolute;right:0;margin-bottom:-8px}
+.sm-ticks-x span{position:absolute;top:5px;translate:-50% 0}
+/* possession runs down the right, passing runs across; a club can be in one of each */
+.sm-zone{position:absolute;border:0 solid #3a4049;transition:background-color .2s}
+.sm-zone.Possession{border-left-width:1px;border-radius:0 10px 10px 0}
+.sm-zone.Direct{border-bottom-width:1px;border-radius:10px 10px 0 0}
+.sm-zone.Short{border-top-width:1px;border-radius:0 0 10px 10px}
+.sm-zone.on{background:#36d27a1f}
+.sm-zone span{position:absolute;top:8px;left:10px;font-size:13px;font-weight:600;color:var(--muted)}
+.sm-zone.Direct span{left:auto;right:calc(100% - var(--ball) + 8px)}
+.sm-zone.Short span{top:auto;bottom:8px}
+.sm-zone.on span{color:var(--text)}
+/* crests sit on a pale disc, so Tottenham's stays navy here */
+.sm-club{position:absolute;aspect-ratio:1;translate:-50% 50%;display:grid;place-items:center;border-radius:50%;background:#cfd4db}
+.sm-club .chip.crest{width:74%;height:74%;margin:0}
+.sm-club .chip.crest img{width:100%;height:100%;object-fit:contain;filter:none}
+.sm-club.me{z-index:1;background:#fff;box-shadow:0 0 0 3px var(--accent)}
+.sm figcaption{margin-top:12px;font-size:14px;color:var(--muted)}
+.sm figcaption strong{color:var(--text);font-weight:600;margin-right:4px}
+
+.sp-vs{display:grid;grid-template-columns:150px 1fr auto;align-items:center;gap:14px;padding:12px 0}
+.sp-vs+.sp-vs{border-top:1px solid var(--line)}
+.sp-vs strong{font-weight:600;font-size:15px}
+.sp-vs>span{color:var(--muted)}
+.sp-games{display:flex;flex-wrap:wrap;gap:5px}
+.sp-games a{display:grid;place-items:center;width:28px;height:28px;border-radius:6px;font-size:13px;font-weight:700;color:var(--ground);background:var(--accent)}
+.sp-games a{position:relative;transition:box-shadow .15s}
+.sp-games a:hover{box-shadow:0 0 0 2px var(--panel),0 0 0 4px #c3c8d0}
+.sp-games a.D{background:#a3a9b3}
+.sp-games a.L{background:#c8323a;color:#fff}
+
+/* usual formation: the words on the left, the eleven on a pitch */
+.fm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:44px;align-items:start}
+.fm-shape{font:700 44px/1.1 var(--cond);margin:10px 0 4px}
+.fm h4{margin:24px 0 4px;font-size:15px;font-weight:600}
+.fm .mx-muted{margin-top:20px}
+.fm-others{list-style:none}
+.fm-others li{display:grid;grid-template-columns:76px 84px minmax(0,1fr);align-items:center;gap:8px 12px;padding:10px 0}
+.fm-others li+li{border-top:1px solid var(--line)}
+.fm-others strong{font:600 20px/1 var(--cond)}
+.fm-others span{color:var(--muted)}
+.fm-pitch{height:530px}
+.fm-pitch ul{display:flex;justify-content:space-around;list-style:none}
+.fm-pitch li{flex:1;min-width:0;max-width:130px;text-align:center}
+.fm-pitch li>*{display:grid;justify-items:center;gap:3px;padding:0 2px;color:#fff}
+.fm-pitch .rp-photo{transition:box-shadow .15s}
+.fm-pitch a:hover .rp-photo{box-shadow:0 0 0 3px var(--accent)}
+.fm-pitch strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:14px;line-height:1.15;font-weight:600}
+.tm-page .fm-pitch small{font-size:12px;line-height:1.2;color:#ccebd9}
+
+/* all the numbers */
+.nm-toggle{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;margin:-8px 0;padding:8px 0;text-align:left;font-size:18px;font-weight:600}
+.nm-toggle svg{color:var(--muted)}
+.nm-toggle:hover,.nm-toggle:hover svg{color:var(--accent)}
+.nm.open .nm-toggle svg{rotate:180deg}
+.nm-body{display:grid;grid-template-rows:0fr;visibility:hidden}
+.nm-body>div{min-height:0;overflow:hidden}
+.nm.open .nm-body{grid-template-rows:1fr;visibility:visible}
+.nm h4{font-size:15px;font-weight:600;margin:24px 0 6px}
+.nm-list,.nm-past{list-style:none}
+.nm-list li{display:grid;grid-template-columns:190px minmax(0,1fr) 72px 104px;align-items:center;gap:6px 22px;padding:11px 0}
+.nm-name{font-weight:500}
+.nm-name>span{display:flex;align-items:center;gap:7px}
+.nm-q{position:relative;display:grid;place-items:center;flex:none;width:18px;height:18px;border-radius:50%;background:var(--control);border:1px solid #4a515c;color:var(--muted);font:600 11px/1 Barlow,sans-serif;transition:color .15s,background-color .15s}
+.nm-q::after{content:"";position:absolute;inset:-11px}
+.nm-q:hover{color:var(--text);background:var(--control-hover)}
+.nm-list small{display:block;font-weight:400;font-size:13px}
+.nm-list b{font:600 25px/1.1 var(--cond);text-align:right}
+.nm-mean{font-weight:500}
+.nm-bar{position:relative}
+.nm-bar span{display:block;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.nm-bar i{display:block;height:100%;border-radius:4px;background:var(--accent);transform-origin:left}
+/* the league average */
+.nm-bar u{position:absolute;top:-4px;width:3px;height:16px;margin-left:-1.5px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px var(--panel)}
+.nm-past li{display:grid;grid-template-columns:90px minmax(0,1fr) auto;align-items:center;gap:6px 20px;padding:9px 0}
+.nm-past strong{font-weight:500}
+.tm-page .nm-past .mx-muted{margin:0}
+.nm-past .tag{min-height:24px;font-size:12px;padding:0 8px}
+
+@media(max-width:860px){
+  .fm{grid-template-columns:minmax(0,1fr);gap:20px}
+}
+@media(max-width:640px){
+  .sp-top{grid-template-columns:minmax(0,1fr);gap:28px}
+  .fm-pitch{height:500px}
+  .fm-pitch strong{font-size:13px}
+  .sp-vs{grid-template-columns:1fr auto;gap:8px 12px}
+  .sp-games{grid-row:2;grid-column:1/-1}
+  .sm-zone span{font-size:12px}
+  /* the side title moves above the map, so the map gets the full width */
+  .sm-grid{grid-template-columns:28px minmax(0,1fr)}
+  .sm-title-y{grid-column:1/-1;writing-mode:horizontal-tb;rotate:none;text-align:left;margin-bottom:8px}
+  .sm-plot,.sm-ticks-x,.sm-title-x{grid-column:2}
+  /* name, number and average share a line, with the bar underneath */
+  .nm-list li{grid-template-columns:minmax(0,1fr) auto auto;gap:11px 14px;padding:12px 0}
+  .nm-bar{grid-column:1/-1;grid-row:2}
+  .nm-past li{grid-template-columns:64px minmax(0,1fr);gap:10px}
+  .nm-past small{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  /* the tab's sections arrive one after another, replacing the single fade other tabs use */
+  .rp-body:has(>.sp){animation:none}
+  .sp>*,.sp-top>section{animation:sp-in .24s var(--ease-out) backwards}
+  .sp>.sp-top{animation:none}
+  .sp-top>section+section{animation-delay:50ms}
+  .sp>:nth-child(2){animation-delay:100ms}
+  .sp>:nth-child(n+3){animation-delay:150ms}
+  .nm-body{transition:grid-template-rows .2s var(--ease-out),visibility 0s .2s}
+  .nm.open .nm-body{transition:grid-template-rows .28s var(--ease-out)}
+  .nm-toggle,.nm-toggle svg{transition:color .15s,rotate .2s var(--ease-out)}
+  /* bars fill one after another on opening, and glide when the club changes */
+  .nm-bar i{transition:transform .4s var(--ease-out),width .3s var(--ease-out)}
+  .nm.open .nm-bar i{transition-delay:calc(var(--i)*40ms + 60ms),0s}
+  .nm:not(.open) .nm-bar i{transform:scaleX(0)}
+}
+@keyframes sp-in{from{opacity:0;transform:translateY(8px)}}
+@media(max-width:360px){
+  .sm-zone span{font-size:11px}
+  .sm-zone.Possession span{left:5px}
+}
+/* smallest phones: make room for the name and its ? beside the figures */
+@media(max-width:400px){
+  .fm-pitch strong{font-size:12px}
+  .fm-pitch li>*{padding:0}
+}
+@media(max-width:359px){
+  .fm-pitch strong{font-size:11px;letter-spacing:-.01em;overflow-wrap:anywhere}
+  .nm-list li{column-gap:10px}
+  .nm-name>span{gap:4px}
+  .nm-list b{font-size:22px}
+  .nm-list small{font-size:12px}
+}
