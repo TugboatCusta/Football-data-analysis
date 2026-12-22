@@ -135,6 +135,16 @@ def match(home: str, away: str, date: date | None = None):
             raise HTTPException(status_code=404, detail=str(e))
 
 
+# Where both teams and their players were involved: ?home=Arsenal&away=Chelsea&date=2025-08-17
+@app.get("/match/heatmap")
+def match_heatmap(home: str, away: str, date: date):
+    with engine.connect() as conn:
+        try:
+            return queries.get_match_heatmap(conn, home, away, date)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+
 # A club's current squad with season totals, FPL points and latest Transfermarkt values.
 @app.get("/squad")
 def squad(team: str):

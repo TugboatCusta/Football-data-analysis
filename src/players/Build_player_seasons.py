@@ -4,7 +4,8 @@
 #   (their only club row, or the total row); percentiles, player pages and the value model read those rows.
 # player_season_percentiles: one row per player-season-stat, ranked within the season and position group.
 # Ranked: 900+ minutes in a finished season; in the current season 30% of the club's minutes so far.
-# Stats Sportmonks didn't record in a season stay NULL and get no percentile.
+# Stats Sportmonks didn't record in a season stay NULL and get no percentile. A total needs the stat in every one of
+#   the player's matches, so a few recorded matches never pass for a whole season.
 # Re-running replaces both tables. --dry-run checks without writing.
 
 import argparse
@@ -149,8 +150,12 @@ def build(eng):
     pm["rating_x_min"] = pm["rating"] * pm["minutes_played"]
     pm["rated_min"] = pm["minutes_played"].where(pm["rating"].notna())
 
-    # club rows: totals per player, season, club (sum stays NULL when the stat wasn't recorded that season)
-    agg = {c: (c, lambda x: x.sum(min_count=1)) for c in COUNTS}
+    # a season where most rows lack the stat has no totals at all, or lists would hold only a few one-match players
+    pm[COUNTS] = pm[COUNTS].astype(float)
+    pm[COUNTS] = pm[COUNTS].where(pm[COUNTS].notna().groupby(pm["season"]).transform("mean") >= 0.5)
+
+    # club rows: totals per player, season, club (NULL when any of his matches lacks the stat)
+    agg = {c: (c, lambda x: x.sum(skipna=False)) for c in COUNTS}
     clubs = pm.groupby(["player_id", "season", "club"]).agg(
         appearances=("sportmonks_fixture_id", "nunique"), starts=("starter", "sum"),
         minutes=("minutes_played", "sum"), rating_x_min=("rating_x_min", "sum"), rated_min=("rated_min", "sum"),
@@ -158,10 +163,15 @@ def build(eng):
 
     # FPL season stats per club (team_name is the Transfermarkt full name)
     teams = pd.read_csv(TEAMS_FILE)
-    fpl = pd.read_sql("SELECT player_id, season, team_name, " + ", ".join(FPL) + " FROM player_season_stats", eng)
+    fpl = pd.read_sql("SELECT player_id, season, team_name, yellow_cards AS fpl_yellow, red_cards AS fpl_red, "
+                      + ", ".join(FPL) + " FROM player_season_stats", eng)
     fpl["club"] = fpl["team_name"].map(dict(zip(teams["team_name"], teams["matches_name"])))
-    fpl = fpl.rename(columns=FPL).groupby(["player_id", "season", "club"])[list(FPL.values())].sum(min_count=1).reset_index()
+    fpl = fpl.rename(columns=FPL).groupby(["player_id", "season", "club"])[
+        [*FPL.values(), "fpl_yellow", "fpl_red"]].sum(min_count=1).reset_index()
     clubs = clubs.merge(fpl, on=["player_id", "season", "club"], how="left")
+    # eight 2020-21 matches have no card events; FPL counted the cards for those players' seasons
+    clubs["yellow_cards"] = clubs["yellow_cards"].fillna(clubs.pop("fpl_yellow"))
+    clubs["red_cards"] = clubs["red_cards"].fillna(clubs.pop("fpl_red"))
     clubs["row_type"] = "club"
 
     # season-total rows for players at two clubs in a season
@@ -169,7 +179,8 @@ def build(eng):
     sum_cols = ["appearances", "starts", "minutes", "rating_x_min", "rated_min"] + COUNTS + list(FPL.values())
     totals = clubs[moved].sort_values("first_match").groupby(["player_id", "season"]).agg(
         club=("club", lambda x: " -> ".join(x)), first_match=("first_match", "min"),
-        **{c: (c, lambda x: x.sum(min_count=1)) for c in sum_cols}).reset_index()
+        **{c: (c, (lambda x: x.sum(skipna=False)) if c in COUNTS else (lambda x: x.sum(min_count=1)))
+           for c in sum_cols}).reset_index()
     totals["row_type"] = "season_total"
     rows = pd.concat([clubs, totals], ignore_index=True)
     rows["is_season_view"] = (rows["row_type"] == "season_total") | ~rows.set_index(["player_id", "season"]).index.isin(
@@ -256,8 +267,9 @@ def checks(rows, eng):
     pm = pd.read_sql(f"SELECT player_id, season, SUM(minutes_played) m, SUM(goals) g, SUM(touches) t "
                      f"FROM sportmonks_player_matches WHERE league = '{LEAGUE}' AND player_id IS NOT NULL GROUP BY 1, 2", eng)
     v = rows[rows["is_season_view"]].merge(pm, on=["player_id", "season"])
+    has = v["touches"].notna()
     print(f"season-view totals equal the match table: minutes {(v['minutes'] == v['m']).mean():.1%}, "
-          f"goals {(v['goals'] == v['g']).mean():.1%}, touches {(v['touches'].fillna(0) == v['t'].fillna(0)).mean():.1%}")
+          f"goals {(v['goals'] == v['g']).mean():.1%}, touches {(v['touches'] == v['t'])[has].mean():.1%}")
 
     fpl = pd.read_sql("SELECT player_id, season, SUM(minutes) fm, SUM(goals) fg FROM player_season_stats GROUP BY 1, 2", eng)
     f = rows[rows["is_season_view"]].merge(fpl, on=["player_id", "season"])

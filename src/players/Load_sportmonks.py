@@ -60,6 +60,9 @@ RENAME = {"cumulative_minutes_played": "minutes_incl_stoppage", "yellowcards": "
           "error_lead_to_goal": "errors_leading_to_goal", "error_lead_to_shot": "errors_leading_to_shot",
           "ball_possession": "possession_pct", "shots_insidebox": "shots_inside_box",
           "shots_outsidebox": "shots_outside_box", "throwins": "throw_ins"}
+CARDS = ("yellow_cards", "second_yellows", "red_cards")
+# every match has one of these, so a season with only some isn't complete, even if it's the best one so far
+EVERY_MATCH = {"man_of_the_match"}
 
 
 def engine():
@@ -93,8 +96,11 @@ class Api:
                 print(f"  hourly limit reached, waiting {wait // 60} min")
                 time.sleep(wait)
                 continue
-            if r.status_code == 403:
-                raise PermissionError(r.json().get("message", "no access"))
+            # 401 can mean this league or a bad key; the stat list is in every plan, so it tells them apart
+            if r.status_code == 401 and self.s.get(API + "/core/types", params={"per_page": 1}, timeout=60).status_code == 401:
+                raise SystemExit("Sportmonks refused the key. Check SPORTMONKS_API_TOKEN and the account.")
+            if r.status_code in (401, 403):
+                raise PermissionError("no access")
             r.raise_for_status()
             j = r.json()
             # stop just before the limit runs out, then wait for the reset
@@ -313,16 +319,55 @@ def parse(leagues, seasons, type_names):
             pd.DataFrame(sidelined), pd.DataFrame(list(people.values())))
 
 
+# Was the stat really recorded in each league-season? Sportmonks went back and added some stats to a handful of older
+# matches, so one value isn't enough: compare the share of matches that have it with the league's best season.
+def recorded_seasons(df, stat):
+    seen = pd.to_numeric(df[stat], errors="coerce").fillna(0).ne(0)
+    games = seen.groupby([df["league"], df["season"], df["sportmonks_fixture_id"]]).any().groupby(level=[0, 1])
+    share, n = games.mean(), games.size()
+    best = share.groupby(level=0).transform("max")
+    if stat in EVERY_MATCH:
+        best = best.where(best.eq(0), 1.0)
+    # a stat normally seen in every match should be in most of them; a rarer one is allowed to vary more
+    need = best * best.ge(0.95).map({True: 0.8, False: 1 / 3})
+    # early in a season a rare stat can be low by chance
+    chance = best - 3 * (best * (1 - best) / n) ** 0.5
+    anything = df[stat].notna().groupby([df["league"], df["season"]]).any()
+    return anything & ~(share.lt(need) & share.lt(chance))
+
+
 # a stat missing for a player/team means 0 in a league-season where Sportmonks records it, unknown where it doesn't
 def fill_zeros(df, stat_cols):
-    key = df["league"] + "|" + df["season"]
+    seasons = pd.MultiIndex.from_frame(df[["league", "season"]])
     for c in stat_cols:
         if df[c].dropna().map(lambda v: isinstance(v, bool)).all() and df[c].notna().any():
             df[c] = df[c].fillna(False).astype(bool)
             continue
-        recorded = df[c].notna().groupby(key).transform("any")
+        recorded = recorded_seasons(df, c).reindex(seasons).to_numpy(dtype=bool)
         df[c] = pd.to_numeric(df[c].where(df[c].notna() | ~recorded, 0), errors="coerce")
     return df
+
+
+# Cards come from the match events: Sportmonks' own card stats are nearly empty for the Premier League in 2021-24 and
+# count second yellows differently from season to season. A second yellow is also a red card, as FPL and
+# football-data count it. A match without any events stays unknown.
+def cards_from_events(players, events):
+    shown = events[events["section"].eq("event")]
+    game = players["sportmonks_fixture_id"]
+    known = game.isin(shown["sportmonks_fixture_id"])
+    by_id = pd.MultiIndex.from_arrays([game, players["sportmonks_player_id"]])
+    by_name = pd.MultiIndex.from_arrays([game, players["team"], players["player_name"]])
+
+    def got(kind):
+        e = shown[shown["event"].eq(kind)]
+        e_id, e_name = e.dropna(subset=["sportmonks_player_id"]), e[e["sportmonks_player_id"].isna()].dropna(subset=["player_name"])
+        return (by_id.isin(pd.MultiIndex.from_frame(e_id[["sportmonks_fixture_id", "sportmonks_player_id"]])) |
+                by_name.isin(pd.MultiIndex.from_frame(e_name[["sportmonks_fixture_id", "team", "player_name"]])))
+
+    second = got("yellowredcard")
+    for col, has in {"yellow_cards": got("yellowcard"), "second_yellows": second, "red_cards": got("redcard") | second}.items():
+        players[col] = pd.Series(has, index=players.index).astype(float).where(known)
+    return players
 
 
 # Sportmonks and Transfermarkt both use full club names; compare them without "FC", "AFC" and "&"/"and"
@@ -466,6 +511,9 @@ def main():
     missing = players["sportmonks_player_id"].isna()
     keys = pd.MultiIndex.from_frame(players.loc[missing, ["league", "season", "team", "player_name"]])
     players.loc[missing, "sportmonks_player_id"] = known.reindex(keys).values
+    unnamed = events["sportmonks_player_id"].isna()
+    keys = pd.MultiIndex.from_frame(events.loc[unnamed, ["league", "season", "team", "player_name"]])
+    events.loc[unnamed, "sportmonks_player_id"] = known.reindex(keys).values
     print(f"lineup rows without a player id: {missing.sum()}, filled by name: "
           f"{missing.sum() - players['sportmonks_player_id'].isna().sum()}")
 
@@ -483,9 +531,10 @@ def main():
 
     ids = {"sportmonks_fixture_id", "league", "season", "team", "home_away", "opponent", "sportmonks_player_id",
            "player_name", "position", "starter", "formation_field", "shirt_number", "player_id", "match_id", "kickoff_utc"}
+    players = cards_from_events(players, events)
     player_stats = sorted(c for c in players.columns if c not in ids)
     # a missing rating means Sportmonks didn't rate the player (short sub spells), not a rating of 0
-    players = fill_zeros(players, [c for c in player_stats if c not in ("minutes_played", "rating")])
+    players = fill_zeros(players, [c for c in player_stats if c not in ("minutes_played", "rating", *CARDS)])
     players["rating"] = pd.to_numeric(players["rating"], errors="coerce")
     front = ["match_id", "league", "season", "kickoff_utc", "team", "opponent", "home_away", "player_id",
              "sportmonks_player_id", "player_name", "position", "starter", "formation_field", "shirt_number", "minutes_played"]

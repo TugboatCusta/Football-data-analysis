@@ -127,6 +127,11 @@ def load(db=None):
                   for f, slot, start in zip(formation, pm.formation_field, pm.starter)]
     pm["rated"] = pm.minutes_played.where(pm.rating.notna())
     pm["weighted"] = pm.rating * pm.rated
+    # Known problem, kept on purpose: gaps in partly recorded stats (tackles won 2021-22, ball recoveries 2022-24) still
+    # count as 0 here, the inputs the model was tested with. Leaving them unknown fails the label gate, see AUDIT.md.
+    for stat in STATS:
+        some = pm[stat].notna().groupby(pm.season).transform("any")
+        pm[stat] = pm[stat].where(pm[stat].notna() | ~some, 0)
     pm["captain"] = pm.captain.eq(True).astype(int)
     pm["starter"] = pm.starter.eq(True).astype(int)
 

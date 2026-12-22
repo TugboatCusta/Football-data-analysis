@@ -150,10 +150,11 @@ class PremierLeagueTests(unittest.TestCase):
 
     def test_played_differently(self):
         find = lambda **q: self.get("match", **q)
-        match = find(home="Nott'm Forest", away="Man City", date="2026-11-07")
-        forest = next(x for x in match["played_differently"] if x["team"] == "Nott'm Forest")
-        self.assertTrue(forest["possession"]["flag"] and forest["possession"]["value"] < forest["possession"]["expected"])
-        self.assertTrue(forest["long"]["flag"] and forest["long"]["value"] > forest["long"]["expected"])
+        # a finished season: "usual" moves with every new match, so this season's flags can come and go
+        match = find(home="Newcastle", away="Leicester", date="2023-05-22")
+        leicester = next(x for x in match["played_differently"] if x["team"] == "Leicester")
+        self.assertTrue(leicester["possession"]["flag"] and leicester["possession"]["value"] < leicester["possession"]["expected"])
+        self.assertTrue(leicester["long"]["flag"] and leicester["long"]["value"] > leicester["long"]["expected"])
         with main.engine.connect() as conn:
             red = conn.exec_driver_sql("""SELECT home_team AS home, away_team AS away, match_date::text AS date FROM matches
                 WHERE season = '2025-26' AND home_reds + away_reds > 0 ORDER BY match_date LIMIT 3""").mappings().all()

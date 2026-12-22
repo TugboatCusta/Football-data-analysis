@@ -696,6 +696,34 @@ def get_played_differently(conn, match):
     return out
 
 
+# the match's rows in match_heatmaps; the table is local for now, so the live site answers None
+HEATMAP_MATCH = """
+    FROM match_heatmaps h WHERE h.home_team = :h AND h.away_team = :a
+      AND h.match_date BETWEEN CAST(:on AS DATE) - 1 AND CAST(:on AS DATE) + 1
+"""
+
+
+def _has_heatmap(conn, home, away, on):
+    if not conn.execute(text("SELECT to_regclass('match_heatmaps')")).scalar():
+        return None
+    return conn.execute(text(f"SELECT EXISTS (SELECT 1 {HEATMAP_MATCH})"), {"h": home, "a": away, "on": on}).scalar()
+
+
+# Where each team and player was involved: one pitch cell number per action (see src/players/Load_heatmaps.py).
+# The team's own row has no name; a player Sportmonks hasn't listed has no id.
+def get_match_heatmap(conn, home, away, on):
+    if not _has_heatmap(conn, home, away, on):
+        raise LookupError(f"No heatmap for {home} v {away} on {on}.")
+    rows = conn.execute(text(f"""
+        SELECT h.side, h.sportmonks_player_id AS id, h.player_name AS name, h.cells {HEATMAP_MATCH}
+        ORDER BY h.goalkeeper DESC, cardinality(h.cells) DESC, h.player_name
+    """), {"h": home, "a": away, "on": on}).mappings().all()
+    return {side: {
+        "cells": next((r["cells"] for r in rows if r["side"] == side and r["name"] is None), []),
+        "players": [{"id": r["id"], "name": r["name"], "cells": r["cells"]} for r in rows if r["side"] == side and r["name"] is not None],
+    } for side in ("home", "away")}
+
+
 def get_match(conn, home, away, on=None):
     """Look up the current fixture or an earlier meeting by match date."""
     # this season's fixture; with a date, only if it was played within a day of it (UK date v UTC date)
@@ -814,6 +842,7 @@ def get_match(conn, home, away, on=None):
         } for m in meetings],
         "stats": stats,
         "played_differently": different,
+        "heatmap": _has_heatmap(conn, home, away, before) if fx["finished"] and before else None,
         **report,
     }
 
@@ -1487,14 +1516,17 @@ def get_player_leaders(conn, season, stat=None):
 def _team_rows(conn, season):
     current = get_current_season(conn)
     results = {t["team"]: t for t in get_table(conn, season)}
-    stats = conn.execute(text("""
+    # a few recorded matches must not pass for a season, so a number needs the stat in every match
+    def whole(how, col):
+        return f"CASE WHEN COUNT({col}) = COUNT(*) THEN {how}({col}) END"
+    stats = conn.execute(text(f"""
         SELECT CASE WHEN tm.home_away = 'home' THEN m.home_team ELSE m.away_team END AS team,
                COUNT(*) AS games,
                AVG(possession_pct) AS possession, AVG(shots_total) AS shots_total, AVG(shots_on_target) AS shots_on_target,
-               AVG(shots_inside_box) AS shots_inside_box, SUM(big_chances_created) AS big_chances_created_total,
+               AVG(shots_inside_box) AS shots_inside_box, {whole("SUM", "big_chances_created")} AS big_chances_created_total,
                AVG(corners) AS corners, AVG(passes) AS passes,
                100.0 * SUM(successful_passes) / NULLIF(SUM(passes), 0) AS pass_accuracy,
-               AVG(successful_long_passes) AS successful_long_passes, AVG(accurate_crosses) AS accurate_crosses,
+               {whole("AVG", "successful_long_passes")} AS successful_long_passes, AVG(accurate_crosses) AS accurate_crosses,
                AVG(tackles) AS tackles, AVG(interceptions) AS interceptions, AVG(saves) AS saves, AVG(fouls) AS fouls,
                SUM(yellow_cards) AS yellow_cards_total, SUM(red_cards) AS red_cards_total
         FROM sportmonks_team_matches tm JOIN matches m ON m.match_id = tm.match_id

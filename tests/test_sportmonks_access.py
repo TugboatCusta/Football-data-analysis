@@ -5,7 +5,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 with patch.object(sys, "path", [str(Path("src/players").resolve()), *sys.path]):
     import Load_contracts as contracts
@@ -61,6 +61,18 @@ class SportmonksAccessTests(unittest.TestCase):
             saved, out = self.fetch(api)
             self.assertEqual(saved, {1: match(1), 2: match(2, state=1)})
             self.assertIn("keeping", out)
+
+    def test_refused_league_is_skipped_but_a_bad_key_stops(self):
+        for league, stat_list, expected in ((403, 200, None), (401, 200, None), (401, 401, SystemExit)):
+            with patch.dict("os.environ", SPORTMONKS_API_TOKEN="x"):
+                api = sm.Api()
+            api.s = MagicMock()
+            api.s.get = lambda url, **_: MagicMock(status_code=stat_list if url.endswith("/core/types") else league)
+            if expected:
+                with self.assertRaises(expected):
+                    sm.league_seasons(api, "Premier League")
+            else:
+                self.assertIsNone(sm.league_seasons(api, "Premier League"))
 
     def test_access_again_adds_matches_and_corrections(self):
         new = [match(1, players=10), match(2), match(3)]
