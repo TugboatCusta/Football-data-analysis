@@ -1,6 +1,8 @@
 """Synthetic fixtures test the production feature builders without a running database."""
 import sys
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -57,3 +59,16 @@ class MatchLeaks(unittest.TestCase):
             changed = bt.backtest(d)
             np.testing.assert_allclose(base[bt.PROBS], changed[bt.PROBS])
             self.assertFalse(np.allclose(base[bt.BOOK], changed[bt.BOOK]))
+
+    def test_rounded_live_predictions_pass_but_wrong_ones_do_not(self):
+        df = pd.DataFrame({"season": ["2026-27"]})
+        now = pd.Timestamp("2026-12-19", tz="UTC")
+        live = dict(season="2026-27", kind="live", run_at=now, kickoff_utc=now + pd.Timedelta(hours=1))
+        def check(*p):
+            backtest = dict(live, kind="backtest", **dict(zip(bt.PROBS, (.5, .3, .2))))
+            bt.checks(df, pd.DataFrame([backtest, dict(live, **dict(zip(bt.PROBS, p)))]))
+        with redirect_stdout(StringIO()):
+            check(.4850, .2934, .2217)   # a real one: rounding makes it 1.0001
+            for wrong in ((.485, .293, .223), (.485, .293, None)):
+                with self.assertRaises(AssertionError):
+                    check(*wrong)

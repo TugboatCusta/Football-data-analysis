@@ -172,7 +172,8 @@ def summary(scores):
 
 def checks(df, scores):
     print("\nChecks")
-    assert scores[PROBS].notna().all().all() and np.allclose(scores[PROBS].sum(axis=1), 1)
+    # stored live predictions are rounded to 4 decimals, so three of them can miss 1 by up to 0.00015
+    assert scores[PROBS].notna().all().all() and np.allclose(scores[PROBS].sum(axis=1), 1, rtol=0, atol=2e-4)
     print("  probabilities add up to 1 for every graded match")
     bt = scores[scores["kind"] == "backtest"]
     played = df[df["season"] >= FIRST_TEST].groupby("season").size()
