@@ -27,8 +27,9 @@ TIER2_NAME = 85   # same birth date, club can differ
 TIER3_NAME = 90   # no birth date in FPL: same club-season + very similar name
 CLEAR_GAP = 10    # best candidate must beat the runner-up by this much
 
-# Transfermarkt data stops in June 2026, so players new to the league this season are usually not in it
-NEW_REASON = "new in 2026-27, not in the Transfermarkt data"
+# The Transfermarkt data stops in June 2026, so players whose first season is this one or later are usually not in it.
+# This marks where that data ends, so it doesn't move with the current season.
+FIRST_WITHOUT_TM = "2026-27"
 
 FPL_TO_TM_POSITION = {"GKP": "Goalkeeper", "DEF": "Defender", "MID": "Midfield", "FWD": "Attack"}
 
@@ -195,7 +196,9 @@ def tier(c):
 
 
 def decide(fpl, cands, overrides):
-    new_only = dict(zip(fpl["fpl_code"], fpl["seasons"] == "2026-27"))
+    # seasons is "2025-26, 2026-27", oldest first
+    new_reason = {code: f"new in {s[:7]}, not in the Transfermarkt data"
+                  for code, s in zip(fpl["fpl_code"], fpl["seasons"]) if s[:7] >= FIRST_WITHOUT_TM}
     cands = cands.copy()
     cands["tier"] = cands.apply(tier, axis=1)
     forced = overrides[overrides["action"] == "match"]
@@ -211,8 +214,8 @@ def decide(fpl, cands, overrides):
         if ok.empty:
             if (g["dob_near_miss"] & (g["name_score"] >= TIER1_NAME)).any():
                 reason = "birth date near-miss"
-            elif new_only.get(code, False):
-                reason = NEW_REASON
+            elif code in new_reason:
+                reason = new_reason[code]
             else:
                 reason = "no candidate passed a tier"
             review.append((code, reason))
@@ -243,7 +246,7 @@ def decide(fpl, cands, overrides):
 
     no_cands = set(fpl["fpl_code"]) - set(cands["fpl_code"]) - set(accepted["fpl_code"]) - {c for c, _ in review}
     for code in no_cands:
-        review.append((code, NEW_REASON if new_only.get(code, False) else "no Transfermarkt player with this birth date or club-season"))
+        review.append((code, new_reason.get(code) or "no Transfermarkt player with this birth date or club-season"))
     review = pd.DataFrame(review, columns=["fpl_code", "reason"]).drop_duplicates("fpl_code")
     return accepted, review, cands
 

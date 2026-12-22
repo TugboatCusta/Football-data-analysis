@@ -210,6 +210,37 @@ class PremierLeagueTests(unittest.TestCase):
             # The API rounds each outcome separately to three decimals.
             self.assertAlmostEqual(sum(values), 1, delta=0.0016)
 
+    def test_previews_match_the_table_while_match_data_is_behind(self):
+        # FPL has results days before football-data.co.uk, so take the newest 12 matches away. The temporary table
+        # hides the real one on this connection only, and is rolled back.
+        with create_engine(main.engine.url).connect() as conn:
+            self.addCleanup(conn.engine.dispose)
+            conn.exec_driver_sql("""
+                CREATE TEMP TABLE matches ON COMMIT DROP AS SELECT * FROM public.matches
+                WHERE match_id NOT IN (SELECT match_id FROM public.matches ORDER BY match_date DESC, match_id DESC LIMIT 12)
+            """)
+            table = {r["team"]: r for r in queries.get_table(conn)}
+            season = queries.get_current_season(conn)
+            behind = 0
+            for team, row in table.items():
+                with self.subTest(team=team):
+                    record = queries.fixture_preview(conn, season, team, True)["season"]
+                    self.assertEqual([record[k] for k in ("games", "wins", "draws", "losses")],
+                                     [row[k] for k in ("played", "won", "drawn", "lost")])
+                    behind += record["games"] - record["xg_games"]
+                    if record["xg_games"]:
+                        self.assertIsNotNone(record["xg"])
+            self.assertGreaterEqual(behind, 24)
+            fixture = conn.exec_driver_sql("SELECT home_team, away_team FROM season_schedule WHERE NOT finished "
+                                           "ORDER BY kickoff_utc LIMIT 1").first()
+            if fixture:
+                match = queries.get_match(conn, *fixture)
+                for side in ("home", "away"):
+                    form = "".join(g["result"] for g in match[side]["last_five"])
+                    # early in a season the last five still include last season's games
+                    self.assertTrue(form.endswith(table[match[side]["name"]]["form"]), (match[side]["name"], form))
+            conn.rollback()
+
     def test_validation(self):
         self.get("team", 404, name="Unknown FC")
         self.get("predictions", 422, gameweek=39)

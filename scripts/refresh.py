@@ -1,8 +1,10 @@
 # Refresh everything in one go: download this season's CSV from football-data.co.uk, then rebuild the tables in order.
 # Run it by hand when you want new results (nothing runs on app startup).
-# With no new matches, only refresh FPL fixtures and results, and transfers, unless --force is set. Sportmonks is also
+# With no new or corrected matches, only refresh FPL fixtures and results, and transfers, unless --force is set. Sportmonks is also
 # fetched when played matches still lack its detailed stats, which happens after weeks without the Premier League in
 # its free plan.
+# If football-data.co.uk is down or sends a broken file, your CSV is kept and everything else still updates.
+# A match rebuild that fails partway runs again next time, even with no new matches.
 # --dry-run downloads and compares without saving the CSV or running anything.
 # --players also refreshes the player tables, contracts and value forecasts afterwards (even with no new matches).
 
@@ -18,6 +20,8 @@ import requests
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_DIR / "Data" / "Premier-League" / "Matches"
+# exists from the moment a match rebuild starts until every step has worked
+PENDING = PROJECT_DIR / "Data" / "Raw" / ".rebuild-pending"
 URL = "https://www.football-data.co.uk/mmz4281/{code}/E0.csv"
 
 # the site's scores and league table; FPL has results before football-data.co.uk does, so this runs every time
@@ -101,10 +105,11 @@ def played_rows(raw_bytes):
     df = pd.read_csv(io.BytesIO(raw_bytes), encoding="utf-8-sig").dropna(how="all")
     missing = {"Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR"} - set(df.columns)
     if missing:
-        sys.exit(f"Downloaded file is missing columns {sorted(missing)}, stopping.")
-    return df.dropna(subset=["FTR"])
+        raise ValueError(f"the file is missing columns {sorted(missing)}")
+    return df.dropna(subset=["FTR"]).reset_index(drop=True)
 
 
+# the file, how many matches are new, and whether anything differs (a corrected score adds no match)
 def download(code, path):
     url = URL.format(code=code)
     print(f"Downloading {url}")
@@ -114,34 +119,46 @@ def download(code, path):
     old = played_rows(path.read_bytes()) if path.exists() else new.iloc[0:0]
     print(f"  matches in your file: {len(old)}, in the download: {len(new)}")
     if len(new) < len(old):
-        sys.exit("Download has fewer matches than your file, keeping your file and stopping.")
+        raise ValueError("the download has fewer matches than your file")
     if len(new):
         print(f"  latest match in the download: {new['Date'].iloc[-1]} {new['HomeTeam'].iloc[-1]} v {new['AwayTeam'].iloc[-1]}")
-    return r.content, len(new) - len(old)
+    return r.content, len(new) - len(old), not new.equals(old)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true", help="download and compare only")
-    parser.add_argument("--force", action="store_true", help="rebuild the tables even if there are no new matches")
+    parser.add_argument("--force", action="store_true", help="rebuild the tables even if no matches changed")
     parser.add_argument("--players", action="store_true",
                         help="also refresh player tables, contracts and value forecasts")
     args = parser.parse_args()
 
     code, path = current_season()
-    content, added = download(code, path)
+    # FPL has the scores the site shows, so a problem here must not hold those back
+    try:
+        content, added, changed = download(code, path)
+    except (requests.RequestException, ValueError) as e:
+        content, added, changed = None, 0, False
+        print(f"  {e}")
+        print(f"WARNING: football-data.co.uk not updated ({type(e).__name__}), your file is kept. The rest carries on.")
 
     if args.dry_run:
-        print(f"Dry run: {added} new matches, nothing saved.")
+        print(f"Dry run: {added} new matches{', other rows changed' if changed and not added else ''}, nothing saved.")
         return
-    refresh_matches = added > 0 or args.force
+    if PENDING.exists():
+        print("The last match rebuild didn't finish, running it again")
+    refresh_matches = changed or args.force or PENDING.exists()
     if refresh_matches:
-        path.write_bytes(content)
-        print(f"Saved {path.name} ({added} new matches)")
+        PENDING.parent.mkdir(parents=True, exist_ok=True)
+        PENDING.touch()
+        if content:
+            path.write_bytes(content)
+            print(f"Saved {path.name} ({added} new matches)")
     waiting = matches_without_stats()
     if waiting:
         print(f"{waiting} played matches have no Sportmonks stats yet, trying again")
     run_steps(refresh_steps(refresh_matches, args.players, waiting > 0))
+    PENDING.unlink(missing_ok=True)
     waiting = matches_without_stats()
     if waiting:
         print(f"\n{waiting} played matches still have no Sportmonks stats. They load once Sportmonks provides them.")

@@ -61,6 +61,18 @@ def get_current_season(conn):
     return conn.execute(text("SELECT MAX(season) FROM season_schedule")).scalar()
 
 
+# Every result, one source per season: FPL for this season (what the league table shows, and available first),
+# football-data.co.uk for past seasons. Dates are UK dates in both, so links and "before this match" checks agree.
+RESULTS = """(
+    SELECT season, (kickoff_utc AT TIME ZONE 'Europe/London')::date AS match_date,
+           home_team, away_team, home_goals, away_goals
+    FROM season_schedule WHERE finished
+    UNION ALL
+    SELECT season, match_date, home_team, away_team, home_goals, away_goals
+    FROM matches WHERE season < (SELECT MAX(season) FROM season_schedule)
+) results"""
+
+
 def get_league_seasons(conn):
     current = get_current_season(conn)
     past = [r[0] for r in conn.execute(text("SELECT DISTINCT season FROM matches WHERE season < :s ORDER BY season DESC"), {"s": current})]
@@ -270,11 +282,12 @@ def match_report(conn, match_id):
 
 def fixture_preview(conn, season, team, at_home):
     """League games already played and current squad form for an upcoming fixture."""
+    # results come from FPL like the league table; xG and ratings arrive later with the matches row
     games = conn.execute(text("""
-        SELECT match_id, home_team = :team AS home, home_goals, away_goals, home_xg, away_xg
-        FROM matches WHERE season = :season AND :team IN (home_team, away_team)
-          AND home_goals IS NOT NULL AND away_goals IS NOT NULL
-        ORDER BY match_date DESC, match_id DESC
+        SELECT m.match_id, s.home_team = :team AS home, s.home_goals, s.away_goals, m.home_xg, m.away_xg
+        FROM season_schedule s LEFT JOIN matches m USING (season, home_team, away_team)
+        WHERE s.season = :season AND s.finished AND :team IN (home_team, away_team)
+        ORDER BY s.kickoff_utc DESC, s.fpl_fixture_id DESC
     """), {"season": season, "team": team}).mappings().all()
 
     def summary(rows):
@@ -283,8 +296,10 @@ def fixture_preview(conn, season, team, at_home):
             return None
         def values(metric, opponent=False):
             return [g[("home_" if g["home"] != opponent else "away_") + metric] for g in rows]
+        # xG averages cover the games that have it; xg_games says how many, so a gap is never hidden
         def average(xs):
-            return round(float(sum(xs)) / n, 2) if None not in xs else None
+            known = [x for x in xs if x is not None]
+            return round(float(sum(known)) / len(known), 2) if known else None
         gf, ga = values("goals"), values("goals", True)
         wins = sum(a > b for a, b in zip(gf, ga))
         draws = sum(a == b for a, b in zip(gf, ga))
@@ -293,6 +308,7 @@ def fixture_preview(conn, season, team, at_home):
             "points_per_game": round((3 * wins + draws) / n, 2),
             "scored": average(gf), "conceded": average(ga), "clean": ga.count(0),
             "xg": average(values("xg")), "xga": average(values("xg", True)),
+            "xg_games": sum(g["home_xg"] is not None and g["away_xg"] is not None for g in rows),
         }
 
     rows = conn.execute(text("""
@@ -317,7 +333,7 @@ def fixture_preview(conn, season, team, at_home):
         """ + SM_PHOTO + """
         WHERE s.season = :season AND t.matches_name = :team AND ps.minutes > 0
         ORDER BY r.rating DESC NULLS LAST, r.minutes DESC NULLS LAST, p.player_name
-    """), {"team": team, "season": season, "ids": [g["match_id"] for g in games[:5]]}).mappings()
+    """), {"team": team, "season": season, "ids": [g["match_id"] for g in games if g["match_id"]][:5]}).mappings()
     players = [{**{k: v for k, v in p.items() if k not in ("fpl_code", "image_path")},
                 "photos": _photos(p["fpl_code"], p["image_path"], True)} for p in rows]
     result = {"season": summary(games), "recent": summary(games[:5]), "players": players}
@@ -716,8 +732,8 @@ def get_match(conn, home, away, on=None):
     table = {r["team"]: r for r in get_table(conn)} if current and not fx["finished"] else {}
 
     def last_five(team):
-        rows = conn.execute(text("""
-            SELECT match_date, home_team, away_team, home_goals, away_goals FROM matches
+        rows = conn.execute(text(f"""
+            SELECT match_date, home_team, away_team, home_goals, away_goals FROM {RESULTS}
             WHERE :t IN (home_team, away_team) AND (CAST(:d AS DATE) IS NULL OR match_date < :d)
             ORDER BY match_date DESC LIMIT 5
         """), {"t": team, "d": before}).mappings().all()
@@ -734,8 +750,8 @@ def get_match(conn, home, away, on=None):
             })
         return out
 
-    meetings = conn.execute(text("""
-        SELECT season, match_date, home_team, away_team, home_goals, away_goals FROM matches
+    meetings = conn.execute(text(f"""
+        SELECT season, match_date, home_team, away_team, home_goals, away_goals FROM {RESULTS}
         WHERE ((home_team = :h AND away_team = :a) OR (home_team = :a AND away_team = :h))
           AND (CAST(:d AS DATE) IS NULL OR match_date < :d)
         ORDER BY match_date DESC LIMIT :limit

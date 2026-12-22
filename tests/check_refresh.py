@@ -158,7 +158,7 @@ def check(db):
         conn.exec_driver_sql("UPDATE raw_fpl_players SET first_name='Renamed' WHERE code=%s", (code,))
         conn.exec_driver_sql("DELETE FROM raw_fpl_players WHERE code=%s", (absent,))
         conn.exec_driver_sql("CREATE TEMP TABLE newcomer AS SELECT * FROM raw_fpl_players "
-                             "WHERE season=%s AND position IS NOT NULL LIMIT 1", (players.CURRENT_SEASON,))
+                             "WHERE season=(SELECT MAX(season) FROM raw_fpl_players) AND position IS NOT NULL LIMIT 1")
         conn.exec_driver_sql("UPDATE newcomer SET code=%s, id=99999999, first_name='AAA'", (new_code,))
         conn.exec_driver_sql("INSERT INTO raw_fpl_players SELECT * FROM newcomer")
         with redirect_stdout(StringIO()):

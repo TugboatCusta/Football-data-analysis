@@ -40,7 +40,7 @@ RUN_TABLES = ["player_value_predictions", "player_value_model_runs"]
 READER = "viewer"
 # lines of the private log that are safe and useful in the public one
 PUBLIC = re.compile(r"^=====|the Sportmonks plan right now|played matches (still )?have no Sportmonks|"
-                    r"^Basic requests attempted: \d+|^All done")
+                    r"^Basic requests attempted: \d+|^All done|^WARNING: (football-data\.co\.uk|player values) not updated")
 
 
 def setting(name):
@@ -103,7 +103,7 @@ def save(store, replace=False):
         with tarfile.open(archive, "w") as tar:
             tar.add(dump, "database.dump")
             for name in FOLDERS:
-                tar.add(ROOT / name, name, filter=lambda t: None if t.name.endswith((".cloud-state", ".tmp")) else t)
+                tar.add(ROOT / name, name, filter=lambda t: None if t.name.endswith((".cloud-state", ".rebuild-pending", ".tmp")) else t)
         key = f"state/{stamp()}.tar"
         store.upload(archive, key)
         size = archive.stat().st_size

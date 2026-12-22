@@ -5,7 +5,7 @@
 | Website and API | Vercel | The built site and the Python API (`vercel.json`, `api/online.py`) |
 | Website database | Neon | Only the tables and rows the site reads, about 120 MB |
 | Working data | Cloudflare R2, private | The full database, saved provider pages and match files, about 170 MB per version |
-| Updates | GitHub Actions | `.github/workflows/update-site.yml`, twice a week or by hand |
+| Updates | GitHub Actions | `.github/workflows/update-site.yml`, three times a week or by hand |
 
 A failed refresh changes nothing online. New data replaces the old in one step, so visitors never see half an update.
 
@@ -51,7 +51,7 @@ Then run:
 
 1. In **Settings → Secrets and variables → Actions**, add the same five names as repository secrets. `SPORTMONKS_API_TOKEN` and `FIRECRAWL_API_KEY` are needed too.
 2. In the **Actions** tab, run **Update website** with the `refresh` task.
-3. Once that works, add a repository **variable** named `REFRESH_ENABLED` with the value `true`. The site then updates every Monday and Thursday at 05:17 UTC.
+3. Once that works, add a repository **variable** named `REFRESH_ENABLED` with the value `true`. The site then updates every Monday, Tuesday and Thursday at 05:17 UTC.
 
 The `prices` task fetches outdated Transfermarkt values. It only runs by hand and stops at the credit limit you enter.
 

@@ -18,7 +18,6 @@ from sqlalchemy.engine import URL
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 
-CURRENT_SEASON = "2026-27"
 FPL_TEAMS = "https://fantasy.premierleague.com/api/bootstrap-static/"
 FPL_FIXTURES = "https://fantasy.premierleague.com/api/fixtures/"
 
@@ -54,9 +53,28 @@ def is_finished(raw):
     return raw["finished"].astype(bool) | (raw["finished_provisional"].astype(bool) & scored)
 
 
+# "2026-27" from FPL's own dates: a season is named after the year it kicks off in. Reading it here means nobody has
+# to change it by hand, and last season's fixtures keep their name until FPL replaces them.
+def season_of(first_date):
+    first = pd.to_datetime(first_date, utc=True)
+    if pd.isna(first):
+        sys.exit("FPL has no dates yet, so the season is unknown. Stopping, the saved data is unchanged.")
+    return f"{first.year}-{(first.year + 1) % 100:02d}"
+
+
+# FPL always lists the whole season, postponed matches too. Anything else is a broken or half-updated reply, and
+# saving it would replace the site's whole fixture list.
+def check_complete(raw):
+    clubs = pd.concat([raw["team_h"], raw["team_a"]]).value_counts() if len(raw) else pd.Series(dtype=int)
+    if len(raw) != 380 or len(clubs) != 20 or not clubs.eq(38).all():
+        sys.exit(f"FPL sent {len(raw)} fixtures for {len(clubs)} clubs, expected 380 for 20 with 38 each. "
+                 "Stopping, the saved fixtures are unchanged.")
+
+
 def load_fixtures(names):
     fpl_teams = {t["id"]: t["name"] for t in get(FPL_TEAMS)["teams"]}
     raw = pd.DataFrame(get(FPL_FIXTURES))
+    check_complete(raw)
 
     home_fpl = raw["team_h"].map(fpl_teams)
     away_fpl = raw["team_a"].map(fpl_teams)
@@ -66,7 +84,7 @@ def load_fixtures(names):
 
     return pd.DataFrame({
         "fpl_fixture_id": raw["id"],
-        "season": CURRENT_SEASON,
+        "season": season_of(raw["kickoff_time"].dropna().min()),
         # a postponed match with no new date has no gameweek or kick-off yet
         "gameweek": raw["event"].astype("Int64"),
         "kickoff_utc": pd.to_datetime(raw["kickoff_time"], utc=True),
@@ -81,7 +99,7 @@ def load_fixtures(names):
 
 
 def checks(fx):
-    print(f"Matches: {len(fx)}  (a full season is 380)")
+    print(f"Matches: {len(fx)}")
     if fx["fpl_fixture_id"].duplicated().any():
         sys.exit("Duplicate FPL fixture ids, stopping.")
 
@@ -114,8 +132,9 @@ def main():
     args = parser.parse_args()
 
     eng = engine()
-    print(f"Downloading {CURRENT_SEASON} fixtures from FPL ...")
+    print("Downloading this season's fixtures from FPL ...")
     fx = load_fixtures(site_names(eng))
+    print(f"Season: {fx['season'].iloc[0]}")
     checks(fx)
 
     if not args.dry_run:

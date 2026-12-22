@@ -1,12 +1,24 @@
+import sys
 import unittest
+from contextlib import redirect_stdout
 from importlib import import_module
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import requests
 
+from scripts import refresh
 from scripts.refresh import refresh_steps
-from src.matches.Load_fpl_fixtures import is_finished
+from src.matches.Load_fpl_fixtures import check_complete, is_finished, season_of
+from src.players import Load_fpl_players
 from src.players.Build_player_tables import assign_ids
 from src.players.Match_players import review_table
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src" / "players"))
+import Value_players  # noqa: E402
 
 validate_keys = import_module("src.matches.Data-to-PostgreSQL").validate_keys
 
@@ -77,3 +89,103 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(list(refresh_steps(False, False, True)),
                          [fixtures, "src/players/Load_sportmonks.py", "src/players/Load_transfers.py"])
         self.assertIn("src/players/Load_sportmonks.py", list(refresh_steps(False, True, True)))
+
+
+def results(n, home_goals=1):
+    return ("Date,HomeTeam,AwayTeam,FTHG,FTAG,FTR\n"
+            + "".join(f"01/09/2026,A{i},B,{home_goals},0,H\n" for i in range(n))).encode()
+
+
+# the whole refresh in a temporary folder: no network, no database, no steps really run
+class RefreshRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.csv = self.folder / refresh.current_season()[1].name
+        self.csv.write_bytes(results(10))
+
+    def run_refresh(self, reply, step_fails=False, args=()):
+        ran, out = [], StringIO()
+
+        def steps(chosen):
+            ran.extend(chosen)
+            if step_fails:
+                sys.exit("a step failed")
+
+        with (patch.object(refresh, "DATA_DIR", self.folder), patch.object(refresh, "PENDING", self.folder / "pending"),
+              patch.object(refresh, "run_steps", steps), patch.object(refresh, "matches_without_stats", lambda: 0),
+              patch.object(refresh.requests, "get", **reply), patch.object(sys, "argv", ["refresh", *args]),
+              redirect_stdout(out)):
+            if step_fails:
+                with self.assertRaises(SystemExit):
+                    refresh.main()
+            else:
+                refresh.main()
+        return "src/matches/Elo.py" in ran, ran, out.getvalue()
+
+    def sends(self, content):
+        return {"return_value": MagicMock(content=content)}
+
+    def test_failed_rebuild_runs_again(self):
+        self.assertTrue(self.run_refresh(self.sends(results(12)), step_fails=True)[0])
+        self.assertTrue(self.run_refresh(self.sends(results(12)))[0])
+        self.assertFalse(self.run_refresh(self.sends(results(12)))[0])
+
+    def test_corrected_score_rebuilds(self):
+        self.assertFalse(self.run_refresh(self.sends(results(10)))[0])
+        self.assertTrue(self.run_refresh(self.sends(results(10, 2)))[0])
+
+    def test_source_problems_keep_the_file_and_carry_on(self):
+        problems = [{"side_effect": requests.ConnectionError("down")}, self.sends(b""),
+                    self.sends(b"<html>sorry</html>"), self.sends(results(9))]
+        for reply in problems:
+            rebuilt, ran, out = self.run_refresh(reply)
+            self.assertFalse(rebuilt)
+            self.assertEqual(ran, [refresh.FIXTURES, "src/players/Load_transfers.py"])
+            self.assertIn("WARNING: football-data.co.uk not updated", out)
+            self.assertEqual(self.csv.read_bytes(), results(10))
+        # --force still rebuilds, from the saved file
+        self.assertTrue(self.run_refresh(problems[0], args=["--force"])[0])
+        self.assertEqual(self.csv.read_bytes(), results(10))
+
+    def test_dry_run_changes_nothing(self):
+        self.run_refresh(self.sends(results(12)), args=["--dry-run"])
+        self.assertEqual([p.name for p in self.folder.iterdir()], [self.csv.name])
+        self.assertEqual(self.csv.read_bytes(), results(10))
+
+
+class NewSeasonTests(unittest.TestCase):
+    def test_season_comes_from_fpl_dates(self):
+        self.assertEqual(season_of("2026-08-21T19:00:00Z"), "2026-27")
+        self.assertEqual(season_of("2099-08-14T19:00:00Z"), "2099-00")
+        with self.assertRaises(SystemExit):
+            season_of(None)
+        feed = {"events": [{"deadline_time": "2027-08-13T17:30:00Z"}]}
+        self.assertEqual(Load_fpl_players.seasons_to(feed)[::7], ["2020-21", "2027-28"])
+
+    def test_incomplete_fixture_list_is_refused(self):
+        games = pd.DataFrame([(h, a) for h in range(20) for a in range(20) if h != a], columns=["team_h", "team_a"])
+        check_complete(games)
+        for bad in (games.iloc[0:0], games.iloc[1:], games.assign(team_h=games["team_h"].replace(0, 1))):
+            with self.assertRaises(SystemExit):
+                check_complete(bad)
+
+    def test_values_wait_for_a_reviewed_season(self):
+        source = MagicMock(matches=pd.DataFrame({"season": ["2026-27", "2098-99"]}))
+        out = StringIO()
+        with (patch.object(Value_players.vd, "load", return_value=source), redirect_stdout(out),
+              patch.object(Value_players, "live_rows", side_effect=AssertionError("must not forecast"))):
+            Value_players.run(None)
+        self.assertIn("WARNING: player values not updated, 2098-99", out.getvalue())
+
+    def test_archive_gaps(self):
+        missing = requests.HTTPError(response=MagicMock(status_code=404))
+        with patch.object(Load_fpl_players, "read_csv", side_effect=missing), redirect_stdout(StringIO()):
+            self.assertTrue(Load_fpl_players.load_gameweeks("2027-28", {"events": []}).empty)
+            with self.assertRaises(requests.HTTPError):
+                Load_fpl_players.load_gameweeks("2026-27")
+        with patch.object(Load_fpl_players, "read_csv", lambda url: pd.DataFrame({"GW": [1, 10]})):
+            self.assertEqual(len(Load_fpl_players.load_gameweeks("2026-27", {"events": []})), 2)
+            with self.assertRaises(SystemExit):
+                Load_fpl_players.load_gameweeks("2026-27")

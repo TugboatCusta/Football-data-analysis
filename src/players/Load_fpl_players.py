@@ -6,6 +6,7 @@
 import argparse
 import io
 import os
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -16,8 +17,7 @@ from sqlalchemy.engine import URL
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 
-SEASONS = ["2020-21", "2021-22", "2022-23", "2023-24", "2024-25", "2025-26", "2026-27"]
-CURRENT_SEASON = "2026-27"
+FIRST_SEASON = 2020
 
 # past seasons come from the vaastav/Fantasy-Premier-League GitHub archive
 ARCHIVE = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/data"
@@ -54,31 +54,48 @@ def read_csv(url):
         return pd.read_csv(io.StringIO(raw.decode("latin-1")), low_memory=False)
 
 
-def team_names(season):
-    if season == CURRENT_SEASON:
-        teams = pd.DataFrame(get(FPL_API).json()["teams"])
+# every season up to the one FPL is running, oldest first; gameweek 1's deadline gives the year
+def seasons_to(feed):
+    last = pd.to_datetime(feed["events"][0]["deadline_time"], utc=True).year
+    return [f"{y}-{(y + 1) % 100:02d}" for y in range(FIRST_SEASON, last + 1)]
+
+
+# live is the FPL reply for the season being played, None for a past season
+def team_names(season, live):
+    if live:
+        teams = pd.DataFrame(live["teams"])
     else:
         teams = read_csv(f"{ARCHIVE}/{season}/teams.csv")
     return dict(zip(teams["id"], teams["name"]))
 
 
-def load_players(season):
-    if season == CURRENT_SEASON:
-        df = pd.DataFrame(get(FPL_API).json()["elements"])
+def load_players(season, live=None):
+    if live:
+        df = pd.DataFrame(live["elements"])
     else:
         df = read_csv(f"{ARCHIVE}/{season}/players_raw.csv")
     df.insert(0, "season", season)
     # the team id is only meaningful inside one season, so keep the name too
-    df.insert(1, "team_name", df["team"].map(team_names(season)))
+    df.insert(1, "team_name", df["team"].map(team_names(season, live)))
     df.insert(2, "position", df["element_type"].map(POSITIONS))
     return df
 
 
-def load_gameweeks(season):
-    df = read_csv(f"{ARCHIVE}/{season}/gws/merged_gw.csv")
+def load_gameweeks(season, live=None):
+    try:
+        df = read_csv(f"{ARCHIVE}/{season}/gws/merged_gw.csv")
+    except requests.HTTPError as e:
+        # the archive adds a new season some weeks in; this season's totals come from FPL itself
+        if live and e.response is not None and e.response.status_code == 404:
+            print(f"  the archive has no {season} gameweeks yet")
+            return pd.DataFrame()
+        raise
     df.insert(0, "season", season)
     df = df.rename(columns={"GW": "gameweek", "round": "fpl_round"})
     df.columns = [c.lower() for c in df.columns]
+    # past totals are added up from these rows, so a half-filled archive would shrink every player's season
+    if not live and df["gameweek"].max() != 38:
+        sys.exit(f"The archive stops at gameweek {df['gameweek'].max()} of {season}. Stopping, saved players are unchanged.")
     return df
 
 
@@ -121,11 +138,14 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="download and check without writing to the database")
     args = parser.parse_args()
 
+    feed = get(FPL_API).json()
+    seasons = seasons_to(feed)
     players, gws = [], []
-    for season in SEASONS:
+    for season in seasons:
         print(f"Downloading {season} ...")
-        players.append(load_players(season))
-        gws.append(load_gameweeks(season))
+        live = feed if season == seasons[-1] else None
+        players.append(load_players(season, live))
+        gws.append(load_gameweeks(season, live))
 
     # seasons have slightly different columns; missing ones become empty
     players = flatten(pd.concat(players, ignore_index=True))

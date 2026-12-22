@@ -167,7 +167,8 @@ function Stats({data:d}){
       {[["Goals scored",v.scored],["Expected goals",v.xg],["Goals conceded",v.conceded],["Expected goals against",v.xga]].map(([label,n])=>
         <div key={label} className="tm-stat"><span>{label}</span>
           <div><i style={{width:(n??0)/Math.max(1,v.scored,v.xg,v.conceded,v.xga)*100+"%"}}/></div><b>{n?.toFixed(2)??"—"}</b></div>)}
-      <p className="mx-muted">Per league game · {v.clean} clean sheets · {v.points_per_game} points per game</p>
+      <p className="mx-muted">Per league game · {v.clean} clean sheets · {v.points_per_game} points per game
+        {v.xg_games<v.games && " · expected goals from "+v.xg_games+" of "+v.games+" games so far"}</p>
     </div>:<p>No results recorded.</p>}
   </>;
 }

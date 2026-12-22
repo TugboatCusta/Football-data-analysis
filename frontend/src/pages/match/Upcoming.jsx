@@ -72,6 +72,9 @@ function Comparison({m}) {
   const scopes={"Home vs away":"venue","Season":"season","Last 5":"recent"};
   const field=scopes[scope];
   const pair=teams(m).map(t=>t.preview[field]);
+  // xG arrives after the score, so its average can cover fewer games
+  const xgGap=teams(m).filter((t,i)=>pair[i]?.xg_games<pair[i]?.games)
+    .map(t=>t.name+" "+t.preview[field].xg_games+" of "+t.preview[field].games);
   const metrics=[
     ["Points per game","points_per_game"],["Goals per game","scored"],
     ["Expected goals per game","xg"],["Conceded per game","conceded"],
@@ -96,7 +99,8 @@ function Comparison({m}) {
           </span>}
         </div>;
       })}
-      <p className="mx-muted">{m.season} Premier League · Lower conceded and expected goals against are better. A dash means data is unavailable.</p>
+      <p className="mx-muted">{m.season} Premier League · Lower conceded and expected goals against are better. A dash means data is unavailable.
+        {xgGap.length>0 && " Games with expected goals so far: "+xgGap.join(", ")+"."}</p>
     </div>
   </>;
 }

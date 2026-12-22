@@ -15,7 +15,6 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import URL
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
-CURRENT_SEASON = "2026-27"
 
 # FPL column -> our column name; summed per player, season and club
 STATS = {
@@ -117,12 +116,13 @@ def build_season_stats(raw_fpl, gws, players, teams):
     fpl_to_team = {n.strip(): row.team_name for row in teams.itertuples() for n in row.fpl_names.split(";")}
     code_to_id = dict(zip(players["fpl_code"], players["player_id"]))
     stat_cols = list(STATS)
+    current = raw_fpl["season"].max()
 
     # past seasons: add up the gameweeks per club, so a mid-season move gives one row per club
     # the archive repeats some rows (e.g. Kroupi, 2025-26 gameweeks 1-9), so drop exact repeats
     gws = gws.drop_duplicates(["season", "element", "fixture"])
-    g = gws[gws["season"] != CURRENT_SEASON].merge(raw_fpl[["season", "id", "code"]], left_on=["season", "element"],
-                                                   right_on=["season", "id"])
+    g = gws[gws["season"] != current].merge(raw_fpl[["season", "id", "code"]], left_on=["season", "element"],
+                                            right_on=["season", "id"])
     g["played"] = (g["minutes"] > 0).astype(int)
     # date order, so the price at the end of the season really is the last one
     g = g.sort_values(["season", "kickoff_time"])
@@ -143,7 +143,7 @@ def build_season_stats(raw_fpl, gws, players, teams):
             past.loc[past["season"].isin(partial), c] = None
 
     # this season: the gameweek archive lags behind, so use the live season totals at the current club
-    cur = raw_fpl[(raw_fpl["season"] == CURRENT_SEASON) & raw_fpl["position"].notna()].copy()
+    cur = raw_fpl[(raw_fpl["season"] == current) & raw_fpl["position"].notna()].copy()
     cur = cur.drop(columns="team").rename(columns={"team_name": "team", "now_cost": "fpl_price_end"})
     cur["appearances"] = None
     cur = cur[["code", "season", "team", "appearances", "fpl_price_end"] + [c for c in stat_cols if c in cur]]
@@ -183,7 +183,7 @@ def add_end_of_season_value(stats, values):
     v["value_date"] = pd.to_datetime(v["value_date"])
     out = []
     # the current season has no end-of-season value yet
-    for season in [s for s in stats["season"].unique() if s != CURRENT_SEASON]:
+    for season in [s for s in stats["season"].unique() if s != stats["season"].max()]:
         end = pd.Timestamp(f"20{season[-2:]}-06-30")
         last = v[v["value_date"] <= end].sort_values("value_date").groupby("player_id").last()
         out.append(last.assign(season=season)[["season", "market_value_eur", "value_date"]].reset_index())

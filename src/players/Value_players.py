@@ -194,6 +194,10 @@ def main():
 
 def run(db, dry_run=False):
     src = vd.load(db)
+    # a new season needs its test seasons reviewed first; until then the last forecasts stay and the refresh carries on
+    if (new := src.matches.season.max()) not in vm.TESTS:
+        print(f"WARNING: player values not updated, {new} isn't in TESTS in valuation_models.py yet")
+        return
     rows, live, season, today = live_rows(src, vd.build(src))
     both, b_all, settings = vh.forecasts(rows)
     backtest, weights = vh.hybrid(both, b_all)

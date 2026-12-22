@@ -26,6 +26,7 @@ desktop.ini
 /Data/Raw/sportmonks/
 /Data/Raw/transfermarkt/
 /Data/Raw/.cloud-state
+/Data/Raw/.rebuild-pending
 /Data/Scraped/soccerdata/
 
 # Local design tools, assistant settings and working notes

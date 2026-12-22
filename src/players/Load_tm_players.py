@@ -71,6 +71,7 @@ def arrival_ids(players, fpl):
 
 
 def extra_ids(players, conn):
+    # 2026-27 is where the Transfermarkt copy ends, so it stays fixed when a new season starts
     fpl = pd.read_sql("""SELECT code, first_name, second_name, known_name, web_name, birth_date
                          FROM raw_fpl_players WHERE position IS NOT NULL AND code IN
                          (SELECT code FROM raw_fpl_players WHERE season >= '2026-27')""", conn)
