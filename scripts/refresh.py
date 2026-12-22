@@ -7,6 +7,7 @@
 # A match rebuild that fails partway runs again next time, even with no new matches.
 # --dry-run downloads and compares without saving the CSV or running anything.
 # --players also refreshes the player tables, contracts and value forecasts afterwards (even with no new matches).
+# Last, played matches without a heatmap are looked up in pannadata. A problem there never stops the refresh.
 
 import argparse
 import io
@@ -52,6 +53,9 @@ PLAYER_OUTPUTS = [
     "src/players/Value_players.py",
 ]
 
+HEATMAP_IMPORT = "src/players/Import_pannadata.py"
+HEATMAP_LOAD = "src/players/Load_heatmaps.py"
+
 
 def refresh_steps(matches, players, behind=False):
     if matches:
@@ -82,6 +86,47 @@ def matches_without_stats():
             WHERE m.season = (SELECT MAX(season) FROM matches)
               AND NOT EXISTS (SELECT 1 FROM sportmonks_fixtures f WHERE f.match_id = m.match_id)
         """))
+
+
+# played matches without player heatmaps for both teams: this season's, and all of any season that has none yet.
+# A few old matches aren't in pannadata at all, so single gaps in past seasons are left alone.
+def matches_without_heatmap():
+    from sqlalchemy import text
+    from api.db import engine
+    with engine.connect() as conn:
+        loaded = conn.scalar(text("SELECT to_regclass('match_heatmaps')"))
+        has = """(SELECT COUNT(DISTINCT h.side) FROM match_heatmaps h WHERE h.match_date = m.match_date
+                   AND h.home_team = m.home_team AND h.away_team = m.away_team
+                   AND h.player_name IS NOT NULL)""" if loaded else "0"
+        empty = "NOT EXISTS (SELECT 1 FROM match_heatmaps h WHERE h.season = m.season)" if loaded else "TRUE"
+        rows = conn.execute(text(f"""SELECT m.season, m.match_date, m.home_team, m.away_team FROM matches m
+            WHERE (m.season = (SELECT MAX(season) FROM matches) OR {empty}) AND {has} < 2
+            ORDER BY m.match_date, m.home_team"""))
+        return [(r.season, f"{r.match_date:%d %b} {r.home_team} v {r.away_team}") for r in rows]
+
+
+def refresh_heatmaps():
+    missing = matches_without_heatmap()
+    if not missing:
+        return
+    print(f"\n{len(missing)} played matches have no heatmap yet, checking pannadata")
+    # the load runs even if the download fails: it can use files saved earlier, and it replaces the table all or nothing
+    seasons = ",".join(sorted({season for season, _ in missing}))
+    for step in (f"{HEATMAP_IMPORT} --seasons {seasons}", HEATMAP_LOAD):
+        print(f"\n===== {step} =====", flush=True)
+        script, *args = step.split()
+        try:
+            failed = subprocess.run([sys.executable, str(PROJECT_DIR / script), *args], cwd=PROJECT_DIR,
+                                    timeout=600).returncode != 0
+        except subprocess.TimeoutExpired:
+            failed = True
+        if failed:
+            print(f"WARNING: {script} failed. Saved heatmaps are kept, and the next refresh tries again.")
+    missing = [name for _, name in matches_without_heatmap()]
+    if missing:
+        more = f" and {len(missing) - 10} more" if len(missing) > 10 else ""
+        print(f"\nStill no heatmap: {', '.join(missing[:10])}{more}. pannadata can be a day or two behind.\n"
+              "If a match stays missing, run src/players/Fetch_heatmaps.py (100 requests a day), then Load_heatmaps.py.")
 
 
 def run_steps(steps):
@@ -131,6 +176,7 @@ def main():
     parser.add_argument("--force", action="store_true", help="rebuild the tables even if no matches changed")
     parser.add_argument("--players", action="store_true",
                         help="also refresh player tables, contracts and value forecasts")
+    parser.add_argument("--no-heatmaps", action="store_true", help="skip the match heatmaps")
     args = parser.parse_args()
 
     code, path = current_season()
@@ -162,6 +208,8 @@ def main():
     waiting = matches_without_stats()
     if waiting:
         print(f"\n{waiting} played matches still have no Sportmonks stats. They load once Sportmonks provides them.")
+    if not args.no_heatmaps:
+        refresh_heatmaps()
     print("\nAll done.")
 
 

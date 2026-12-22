@@ -43,6 +43,7 @@ jobs:
       PGUSER: postgres
       PGPASSWORD: temporary
       PGDATABASE: football
+      HEATMAPS_OFF: ${{ vars.HEATMAPS_OFF }}   # true takes the match heatmaps off the website
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,7 +53,7 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: requirements-lock.txt
-      - run: pip install --quiet -r requirements-lock.txt boto3==1.45.4
+      - run: pip install --quiet -r requirements-lock.txt boto3==1.45.4 duckdb==2.0.1
       - name: Install PostgreSQL 18 tools
         run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null

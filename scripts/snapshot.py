@@ -13,7 +13,7 @@ teams matches season_schedule match_predictions match_prediction_scores preseaso
 raw_tm_transfers players raw_tm_valuations player_season_stats player_seasons player_season_percentiles
 player_value_predictions player_value_model_runs sportmonks_fixtures sportmonks_team_matches
 sportmonks_player_matches sportmonks_events sportmonks_sidelined sportmonks_players
-sportmonks_contracts sportmonks_transfers sportmonks_transfer_sync
+sportmonks_contracts sportmonks_transfers sportmonks_transfer_sync match_heatmaps
 """.split()
 ARCHIVE = Path("snapshot/website.dump")
 
@@ -87,7 +87,9 @@ def compare(target, trimmed=False):
             games = [g for week in fixtures["gameweeks"].values() for g in week]
             for state in {g["finished"] for g in games}:
                 game = next(g for g in games if g["finished"] == state)
-                check("/match", home=game["home_team"], away=game["away_team"])
+                match = check("/match", home=game["home_team"], away=game["away_team"])
+                if match["heatmap"]:
+                    check("/match/heatmap", home=game["home_team"], away=game["away_team"], date=game["kickoff"][:10])
             season = check("/league/seasons")["current"]
             for team in check("/table"):
                 check("/team", name=team["team"])

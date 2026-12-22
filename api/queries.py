@@ -696,7 +696,7 @@ def get_played_differently(conn, match):
     return out
 
 
-# the match's rows in match_heatmaps; the table is local for now, so the live site answers None
+# the match's rows in match_heatmaps; a database without the table answers None and the site hides the section
 HEATMAP_MATCH = """
     FROM match_heatmaps h WHERE h.home_team = :h AND h.away_team = :a
       AND h.match_date BETWEEN CAST(:on AS DATE) - 1 AND CAST(:on AS DATE) + 1

@@ -65,6 +65,10 @@ Check match forecasts against results and compare predicted league positions wit
 
 ![Comparison of predicted and final Premier League positions for the 2025–26 season](docs/images/prediction-tracking.png)
 
+### Match heatmaps
+
+See where each team and player was involved in a match, along with the share of actions in each third of the pitch. Heatmaps appear in the Stats tab of a match report, for a whole team or a single player.
+
 ## Data Sources and Collection
 
 I combined match results, player performances and market valuations from five sources to study Premier League teams and players over time.
@@ -79,6 +83,8 @@ I combined match results, player performances and market valuations from five so
 | [Fantasy Premier League](https://fantasy.premierleague.com/) | Player statistics, fantasy points, fixtures and gameweek data | REST API and historical CSV files |
 | [OpenFootball](https://github.com/openfootball/football.json) | Earlier match results used to initialise team strength ratings (Elo) | JSON downloads |
 
+Match heatmaps use event positions from [pannadata](https://github.com/peteowen1/pannadata), an open repository of Opta match events that doesn’t state a licence. [SportsAPI Pro](https://sportsapipro.com/) is an optional backup for the current season. This repository contains the import scripts but none of the event data.
+
 ### Data Collection
 
 I used Python to import historical player data from the [Transfermarkt dataset on Kaggle](https://www.kaggle.com/datasets/davidcariboo/player-scores) and the [Fantasy Premier League archive](https://github.com/vaastav/Fantasy-Premier-League). The collection scripts use APIs for recent fixtures and statistics, and web scraping to fill gaps in Transfermarkt’s valuation history after the Kaggle data ends.
@@ -87,17 +93,17 @@ The scripts store the data in PostgreSQL and cache selected API responses locall
 
 ### Dataset Coverage
 
-The figures below reflect the local database on 18 December 2026.
+The figures below reflect the local database on 22 December 2026.
 
 | Category | Coverage |
 | --- | ---: |
 | Primary competition | English Premier League |
 | Match data | 2020/21 to 2026/27 (in progress) |
 | Earlier seasons used to initialise Elo ratings | 2010/11 to 2019/20 |
-| Matches | 2,430 |
-| Players | 2,107 |
+| Matches | 2,440 |
+| Players | 2,109 |
 | Historical market valuations | 49,997 |
-| Transfermarkt transfer records | 16,029 |
+| Transfermarkt transfer records | 16,592 |
 | Sportmonks transfer records | 415 |
 
 The two transfer sources can cover the same move, so their record counts are reported separately.
@@ -115,6 +121,8 @@ Each provider uses its own identifiers and naming conventions. Before training t
 | Ambiguous matches | Flagged uncertain links for review and gave manual corrections priority over automatic matches. |
 | Different club names | Mapped each provider’s club names to a common set of teams. |
 | Missing history | Used previous promoted teams’ averages where available to fill gaps in early-season form for newly promoted clubs. |
+| Partly recorded statistics | Treated a gap as zero only in seasons where the provider recorded that statistic in enough matches. Otherwise it counts as missing and the app shows “not recorded”. |
+| Incomplete card records | Counted yellow and red cards from match events and compared the season totals with Fantasy Premier League. |
 | Duplicate fixtures | Identified each league fixture by season, home team and away team so a change in kick-off time updates the existing record. |
 
 ### Feature Engineering
@@ -448,6 +456,7 @@ Model training runs independently of the demo and requires a separate frozen tra
 | --- | --- |
 | **Data consistency** | I used fuzzy matching, standardised names and manual review to link players across providers with different identifiers. |
 | **Historical data availability** | Gaps in historical contract and injury records limit which features the models can use consistently across seasons. |
+| **Partly recorded statistics** | The app shows these gaps as missing, but the valuation model still treats two of them as zero (tackles won in 2021/22 and ball recoveries in 2022/23 and 2023/24). Correcting this is the next step for that model. |
 | **Data leakage** | Chronological validation and forecast cutoffs help exclude future information. Later corrections to historical records can still affect backtests. |
 | **Football unpredictability** | Historical statistics cannot fully capture tactical changes, unexpected injuries or individual mistakes. |
 | **Market valuation subjectivity** | Transfermarkt valuations reflect judgements about factors beyond measurable on-pitch performance. |
@@ -456,6 +465,7 @@ Model training runs independently of the demo and requires a separate frozen tra
 
 ## Future Improvements
 
+- Retrain the valuation model with unrecorded statistics treated as missing.
 - Evaluate predictions against newly completed matches and published player valuations.
 - Expand historical data coverage across additional seasons.
 - Investigate goalkeeper-specific performance metrics.

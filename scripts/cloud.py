@@ -7,6 +7,7 @@
 #   refresh          run the full refresh on the loaded data, then save and publish
 #   prices           same, but fetch outdated Transfermarkt prices (spends Firecrawl credits)
 # Settings: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET and SITE_DATABASE_URL.
+# HEATMAPS_OFF=true takes the match heatmaps off the website with the next update (their source has no licence).
 # GitHub logs are public, so provider output goes to a private log in R2 and only step names are printed.
 
 import argparse
@@ -37,10 +38,12 @@ LEAGUE_TABLES = ["sportmonks_fixtures", "sportmonks_team_matches", "sportmonks_e
 # player pages also use our players' own matches and injuries in other leagues
 PLAYER_TABLES = ["sportmonks_player_matches", "sportmonks_sidelined"]
 RUN_TABLES = ["player_value_predictions", "player_value_model_runs"]
+HEATMAPS = "match_heatmaps"
 READER = "viewer"
 # lines of the private log that are safe and useful in the public one
 PUBLIC = re.compile(r"^=====|the Sportmonks plan right now|played matches (still )?have no Sportmonks|"
-                    r"^Basic requests attempted: \d+|^All done|^WARNING: (football-data\.co\.uk|player values) not updated")
+                    r"^Basic requests attempted: \d+|^All done|^WARNING: (football-data\.co\.uk|player values) not updated|"
+                    r"^\d+ played matches have no heatmap|^WARNING: \S+ failed\. Saved heatmaps|^Still no heatmap")
 
 
 def setting(name):
@@ -154,7 +157,7 @@ def target_settings(url):
 
 
 # only what the site reads: the Premier League, our own players and the newest value forecast, in a side schema
-def shrink(db):
+def shrink(db, tables):
     with db.begin() as conn:
         for table in LEAGUE_TABLES:
             conn.exec_driver_sql(f"DELETE FROM public.{table} WHERE league <> 'Premier League'")
@@ -163,7 +166,7 @@ def shrink(db):
         for table in RUN_TABLES:
             conn.exec_driver_sql(f"DELETE FROM public.{table} WHERE run_at < (SELECT MAX(run_at) FROM public.{table})")
         conn.exec_driver_sql("CREATE SCHEMA incoming")
-        for table in TABLES:
+        for table in tables:
             conn.exec_driver_sql(f"ALTER TABLE public.{table} SET SCHEMA incoming")
 
 
@@ -171,6 +174,17 @@ def count(conn, schema, table):
     if conn.execute("SELECT to_regclass(%s)", (f"{schema}.{table}",)).fetchone()[0] is None:
         return 0
     return conn.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(schema, table))).fetchone()[0]
+
+
+def heatmaps_off():
+    return os.getenv("HEATMAPS_OFF", "").strip().lower() in ("1", "true", "yes")
+
+
+# heatmaps are an extra: without them here, the website keeps the ones it has and everything else is still published
+def tables_to_publish():
+    with psycopg.connect(**SOURCE.translate_connect_args(username="user", database="dbname")) as conn:
+        ready = not heatmaps_off() and count(conn, "public", HEATMAPS) > 0
+    return [t for t in TABLES if t != HEATMAPS or ready]
 
 
 def publish(force=False):
@@ -185,42 +199,46 @@ def publish(force=False):
             sys.exit(f"The website's read-only user '{READER}' doesn't exist yet. See docs/DEPLOYMENT.md.")
         # left over from a run that was cut off
         conn.execute("DROP SCHEMA IF EXISTS incoming CASCADE")
+    tables = tables_to_publish()
     with TemporaryDirectory() as folder:
         full, small = Path(folder) / "full.dump", Path(folder) / "site.dump"
         pg("pg_dump", SOURCE.database, "-Fc", "--no-acl", "--file", full, "--strict-names",
-           *[f"--table=public.{t}" for t in TABLES])
+           *[f"--table=public.{t}" for t in tables])
         with restored_database(full, "site_copy_") as db:
-            shrink(db)
+            shrink(db, tables)
             pg("pg_dump", db.url.database, "-Fc", "--no-acl", "--no-owner", "--schema=incoming", "--file", small)
         size = small.stat().st_size
         subprocess.run([tool_path("pg_restore"), "--no-password", "--dbname", target["PGDATABASE"], "--no-owner",
                         "--no-acl", "--exit-on-error", "--single-transaction", str(small)],
                        env={**os.environ, **target}, check=True)
     with psycopg.connect(**connect, autocommit=True) as conn:
-        for table in TABLES:
+        for table in tables:
             new, old = count(conn, "incoming", table), count(conn, "public", table)
             if new < 0.9 * old and not force:
                 conn.execute("DROP SCHEMA incoming CASCADE")
                 sys.exit(f"{table} would shrink from {old} to {new} rows. Nothing published; use --force if that's right.")
             conn.execute(sql.SQL("ANALYZE {}").format(sql.Identifier("incoming", table)))
-        swap(conn)
+        swap(conn, tables)
+        if heatmaps_off():
+            conn.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier("public", HEATMAPS)))
+            print("HEATMAPS_OFF is set: the website has no heatmaps")
         matches = count(conn, "public", "matches")
-    print(f"Published {len(TABLES)} tables, {matches} matches ({size / 1e6:.0f} MB sent)")
+    print(f"Published {len(tables)} tables, {matches} matches ({size / 1e6:.0f} MB sent)")
 
 
 # all tables change in one short transaction, so nobody sees half of an update
-def swap(conn, tries=5):
+def swap(conn, tables, tries=5):
     for attempt in range(tries):
         try:
             with conn.transaction():
                 conn.execute("SET LOCAL lock_timeout = '5s'")
                 conn.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(
-                    sql.SQL(", ").join(sql.Identifier("public", t) for t in TABLES)))
-                for t in TABLES:
+                    sql.SQL(", ").join(sql.Identifier("public", t) for t in tables)))
+                for t in tables:
                     conn.execute(sql.SQL("ALTER TABLE {} SET SCHEMA public").format(sql.Identifier("incoming", t)))
                 conn.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(READER)))
                 conn.execute(sql.SQL("GRANT SELECT ON {} TO {}").format(
-                    sql.SQL(", ").join(sql.Identifier("public", t) for t in TABLES), sql.Identifier(READER)))
+                    sql.SQL(", ").join(sql.Identifier("public", t) for t in tables), sql.Identifier(READER)))
                 conn.execute("DROP SCHEMA incoming")
             return
         except errors.LockNotAvailable:
@@ -255,7 +273,8 @@ def run_private(store, name, args):
 def update(store, task, credits):
     setting("SITE_DATABASE_URL")   # fail before the long part
     if task == "refresh":
-        if run_private(store, task, ["-m", "scripts.refresh", "--players"]):
+        args = ["-m", "scripts.refresh", "--players"] + (["--no-heatmaps"] if heatmaps_off() else [])
+        if run_private(store, task, args):
             sys.exit("Refresh failed. The site and the saved data are unchanged.")
         code = 0
     else:

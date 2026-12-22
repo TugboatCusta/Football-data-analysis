@@ -53,6 +53,8 @@ Then run:
 2. In the **Actions** tab, run **Update website** with the `refresh` task.
 3. Once that works, add a repository **variable** named `REFRESH_ENABLED` with the value `true`. The site then updates every Monday, Tuesday and Thursday at 05:17 UTC.
 
+Match heatmaps are updated by the same task. The first run downloads every season (about 320 MB) and later runs only this season. Their source, pannadata, has no licence. To take the heatmaps off the website, add a repository **variable** named `HEATMAPS_OFF` with the value `true` and run the `refresh` task. Delete the variable and run it again to bring them back.
+
 The `prices` task fetches outdated Transfermarkt values. It only runs by hand and stops at the credit limit you enter.
 
 Logs on a public repository are public, so they show step names only. The full logs are in the bucket under `logs/`.

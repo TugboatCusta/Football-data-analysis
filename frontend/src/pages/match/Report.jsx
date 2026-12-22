@@ -4,6 +4,8 @@ import { playerUrl, onLink } from "../../helpers/nav.js";
 import { pairColours } from "../../helpers/clubColours.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
 import PlayedDifferently from "./PlayedDifferently.jsx";
+import Heatmap from "./Heatmap.jsx";
+import ErrorBoundary from "../../shared-components/ErrorBoundary.jsx";
 import PlayerPhoto from "../../shared-components/PlayerPhoto.jsx";
 import { StatsCompare, Meetings, FormStrip } from "./MatchParts.jsx";
 import "./report.css";
@@ -154,6 +156,7 @@ const fields={
 function Statistics({m}) {
   return <>
     <StatsCompare m={m}/>
+    {m.heatmap != null && <ErrorBoundary label="heatmap"><Heatmap m={m}/></ErrorBoundary>}
     {Object.entries(fields).slice(1).map(([group,metrics])=>{
       const rows=Object.entries(metrics).map(([k,label])=>{
         const totals=["home","away"].map(side=>{

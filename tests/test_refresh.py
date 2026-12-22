@@ -115,6 +115,7 @@ class RefreshRecoveryTests(unittest.TestCase):
 
         with (patch.object(refresh, "DATA_DIR", self.folder), patch.object(refresh, "PENDING", self.folder / "pending"),
               patch.object(refresh, "run_steps", steps), patch.object(refresh, "matches_without_stats", lambda: 0),
+              patch.object(refresh, "refresh_heatmaps", lambda: ran.append("heatmaps")),
               patch.object(refresh.requests, "get", **reply), patch.object(sys, "argv", ["refresh", *args]),
               redirect_stdout(out)):
             if step_fails:
@@ -142,17 +143,51 @@ class RefreshRecoveryTests(unittest.TestCase):
         for reply in problems:
             rebuilt, ran, out = self.run_refresh(reply)
             self.assertFalse(rebuilt)
-            self.assertEqual(ran, [refresh.FIXTURES, "src/players/Load_transfers.py"])
+            self.assertEqual(ran, [refresh.FIXTURES, "src/players/Load_transfers.py", "heatmaps"])
             self.assertIn("WARNING: football-data.co.uk not updated", out)
             self.assertEqual(self.csv.read_bytes(), results(10))
         # --force still rebuilds, from the saved file
         self.assertTrue(self.run_refresh(problems[0], args=["--force"])[0])
         self.assertEqual(self.csv.read_bytes(), results(10))
 
+    def test_heatmaps_can_be_left_out(self):
+        self.assertNotIn("heatmaps", self.run_refresh(self.sends(results(10)), args=["--no-heatmaps"])[1])
+
     def test_dry_run_changes_nothing(self):
-        self.run_refresh(self.sends(results(12)), args=["--dry-run"])
+        self.assertEqual(self.run_refresh(self.sends(results(12)), args=["--dry-run"])[1], [])
         self.assertEqual([p.name for p in self.folder.iterdir()], [self.csv.name])
         self.assertEqual(self.csv.read_bytes(), results(10))
+
+
+class HeatmapStepTests(unittest.TestCase):
+    def run_step(self, before, after, run):
+        with (patch.object(refresh, "matches_without_heatmap", side_effect=[before, after]),
+              patch.object(refresh.subprocess, "run", **run) as ran, redirect_stdout(StringIO()) as out):
+            refresh.refresh_heatmaps()
+        return [c.args[0][1:] for c in ran.call_args_list], out.getvalue()
+
+    def test_nothing_runs_when_every_match_has_one(self):
+        self.assertEqual(self.run_step([], [], {}), ([], ""))
+
+    def test_downloads_every_season_that_has_none(self):
+        ran, _ = self.run_step([("2025-26", "A v B"), ("2024-25", "A v B"), ("2025-26", "C v D")], [],
+                               {"return_value": MagicMock(returncode=0)})
+        self.assertEqual(ran[0][1:], ["--seasons", "2024-25,2025-26"])
+
+    def test_downloads_only_this_season_then_loads(self):
+        ran, out = self.run_step([("2026-27", "A v B"), ("2026-27", "C v D")], [("2026-27", "C v D")],
+                                 {"return_value": MagicMock(returncode=0)})
+        self.assertEqual([Path(c[0]).name for c in ran], ["Import_pannadata.py", "Load_heatmaps.py"])
+        self.assertEqual(ran[0][1:], ["--seasons", "2026-27"])
+        self.assertIn("Still no heatmap: C v D.", out)
+        self.assertNotIn("WARNING", out)
+
+    def test_a_problem_is_a_warning_and_the_load_still_runs(self):
+        match = [("2026-27", "A v B")]
+        for run in ({"return_value": MagicMock(returncode=1)},
+                    {"side_effect": refresh.subprocess.TimeoutExpired("x", 1)}):
+            ran, out = self.run_step(match, match, run)
+            self.assertEqual((len(ran), out.count("WARNING")), (2, 2))
 
 
 class NewSeasonTests(unittest.TestCase):

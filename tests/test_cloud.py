@@ -59,6 +59,23 @@ class CloudTests(unittest.TestCase):
         save.assert_not_called()
         publish.assert_not_called()
 
+    def test_heatmaps_can_be_switched_off_online(self):
+        for value, off in (("", False), ("true", True)):
+            with (patch.dict("os.environ", SITE_DATABASE_URL="x", HEATMAPS_OFF=value),
+                  patch.object(cloud, "run_private", return_value=0) as run,
+                  patch.object(cloud, "save"), patch.object(cloud, "publish")):
+                cloud.update(MagicMock(), "refresh", 0)
+            self.assertEqual("--no-heatmaps" in run.call_args.args[2], off)
+
+    # without heatmaps here, the ones online must stay and the rest is still published
+    def test_missing_heatmaps_do_not_stop_publishing(self):
+        for value, rows, wanted in (("", 5, True), ("", 0, False), ("true", 5, False)):
+            with (patch.dict("os.environ", HEATMAPS_OFF=value), patch.object(cloud.psycopg, "connect"),
+                  patch.object(cloud, "count", return_value=rows)):
+                tables = cloud.tables_to_publish()
+            self.assertEqual("match_heatmaps" in tables, wanted)
+            self.assertEqual(set(cloud.TABLES) - set(tables), set() if wanted else {"match_heatmaps"})
+
     def test_stopped_scrape_keeps_paid_prices(self):
         with (patch.dict("os.environ", SITE_DATABASE_URL="x"), patch.object(cloud, "run_private", return_value=1),
               patch.object(cloud, "save") as save, patch.object(cloud, "publish") as publish,
