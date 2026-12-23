@@ -4,6 +4,7 @@ import { getJson } from "../../helpers/api.js";
 import { onBack } from "../../helpers/nav.js";
 import Footer from "../../shared-components/Footer.jsx";
 import { Career, Header, MatchLog, Percentiles, SeasonPicker, Summary } from "./PlayerParts.jsx";
+import PlayingStyle from "./PlayingStyle.jsx";
 import ValueChart from "./ValueChart.jsx";
 import ValueCard from "./ValueCard.jsx";
 import ValueBreakdown from "./ValueBreakdown.jsx";
@@ -121,6 +122,7 @@ export default function PlayerPage() {
 
             <div className={`pl-grid${stale ? " pl-stale" : ""}`}>
               <div className="pl-main">
+                {s?.style && <ErrorBoundary panel label="playing style" resetKey={season}><PlayingStyle p={p} s={s} /></ErrorBoundary>}
                 {s ? <ErrorBoundary panel label="season performance" resetKey={season}><Percentiles s={s} /></ErrorBoundary> : detail.status !== "error" && <div className="mx-panel pl-card pl-wait" aria-hidden="true"><span className="sk" /><span className="sk" /><span className="sk" /></div>}
               </div>
               <div className="pl-side">

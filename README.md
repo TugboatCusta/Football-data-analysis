@@ -394,8 +394,6 @@ Data collection and model training run separately from the website. GitHub Actio
 | Data storage | Cloudflare R2 | Stores working datasets and database backups |
 | Automation | GitHub Actions | Refreshes data and publishes updates |
 
-See the [Deployment Guide](docs/DEPLOYMENT.md) for configuration and setup instructions.
-
 ### Reproducibility
 
 The project supports two local setups.

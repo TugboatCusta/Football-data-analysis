@@ -597,7 +597,7 @@ main[aria-busy=true]{min-height:100vh;min-height:100dvh}
 
 /* the side column spans both rows; its extra height goes to the 1fr row, so Matches sits right under the stats */
 .pl-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);grid-template-rows:auto 1fr;grid-template-areas:"main side" "log side";gap:20px;align-items:start}
-.pl-main{grid-area:main}.pl-side{grid-area:side}.pl-matches{grid-area:log}
+.pl-main{grid-area:main;display:grid;gap:20px;min-width:0}.pl-side{grid-area:side}.pl-matches{grid-area:log}
 .pl-side{display:grid;gap:20px}
 .pl-card{padding-bottom:18px}
 .pl-card-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 24px 10px}

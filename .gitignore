@@ -42,6 +42,8 @@ CLAUDE.local.md
 /DATABASE_AUDIT.md
 /README_VALUATION.md
 /docs/TEAM_STYLE_PLAN.md
+/docs/DEPLOYMENT.md
+/docs/PLAYER_ARCHETYPES.md
 
 # Local backups, database exports and training artefacts
 *.dump

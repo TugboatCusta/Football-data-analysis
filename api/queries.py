@@ -1106,6 +1106,7 @@ def get_player(conn, player_id):
         "age": p["age"],
         "height_cm": int(p["height_in_cm"]) if p["height_in_cm"] else None,
         "foot": p["preferred_foot"],
+        "style": _latest_style(conn, player_id, latest_season),
         "shirt": int(shirt) if shirt is not None else None,
         "latest_season": latest_season,
         "seasons": [{
@@ -1281,8 +1282,47 @@ def _contract(conn, player_id):
 # a percentage's makings, so the Totals view can say "412 of 480"
 RATE_PARTS = {"shot_accuracy_pct": ("shots_on_target", "shots_total"), "pass_accuracy_pct": ("accurate_passes", "passes"),
               "long_ball_accuracy_pct": ("long_balls_won", "long_balls"), "dribble_success_pct": ("successful_dribbles", "dribble_attempts"),
-              "aerial_win_pct": ("aerials_won", "aerials_total"), "duel_win_pct": ("duels_won", "total_duels"),
+              "aerial_win_pct": ("aerials_won", "aerial_duels"), "duel_win_pct": ("duels_won", "total_duels"),
               "save_pct": ("saves", None)}
+
+
+# ---- playing styles (src/players/Build_archetypes.py) ----
+# A database without the table answers None, and the site leaves styles out.
+
+def _has_styles(conn):
+    return conn.execute(text("SELECT to_regclass('player_archetypes')")).scalar() is not None
+
+
+# the tag beside his name: this season's, or from the last season he played enough in until he has this season
+def _latest_style(conn, player_id, latest_season):
+    if not _has_styles(conn):
+        return None
+    r = conn.execute(text("""
+        SELECT season, style_group, tag, matches, this_season_only FROM player_archetypes
+        WHERE player_id = :id ORDER BY season DESC LIMIT 1
+    """), {"id": player_id}).mappings().first()
+    if r is None or r["tag"] is None:
+        return None
+    return {**r, "current": r["season"] == latest_season}
+
+
+# status: "tagged", "all_round", "early" (ranked, but too few minutes over the seasons that count), "unranked",
+# or "no_data" (a season before the stats it needs). None when a ranked player hasn't been judged yet.
+def _season_style(conn, player_id, season, ranked):
+    if not _has_styles(conn):
+        return None
+    first = conn.execute(text("SELECT MIN(season) FROM player_archetypes")).scalar()
+    if first is None or season < first:
+        return {"status": "no_data"} if first else None
+    r = conn.execute(text("""
+        SELECT style_group, status, tag, minutes, matches, this_season_only, wing, reasons FROM player_archetypes
+        WHERE player_id = :id AND season = :season
+    """), {"id": player_id, "season": season}).mappings().first()
+    if r is None:
+        return None if ranked else {"status": "unranked"}
+    if r["status"] == "unknown":
+        return {"status": "no_data"}
+    return {**r, "reasons": [{"stat": stat, "value": value, "average": average} for stat, value, average in r["reasons"]]}
 
 
 # one season of a player: key numbers, the percentile bars against his position, and his matches
@@ -1292,6 +1332,9 @@ def get_player_season(conn, player_id, season):
     """), {"id": player_id, "season": season}).mappings().first()
     if s is None:
         raise LookupError(f"No {season} Premier League season for player {player_id}.")
+    # won + lost, like Build_player_seasons.py: Sportmonks' own total is too low before 2026-27
+    won, lost = s["aerials_won"], s["aerials_lost"]
+    s = {**s, "aerial_duels": won + lost if won is not None and lost is not None else None}
     group = s["position_group"]
 
     # the bars this position is ranked on, the group's median (the bar's halfway line), and where the player falls (ranked players only)
@@ -1363,6 +1406,7 @@ def get_player_season(conn, player_id, season):
         "all_clubs": s["row_type"] == "season_total",
         "position_group": group,
         "ranked": bool(s["ranked"]),
+        "style": _season_style(conn, player_id, season, bool(s["ranked"])),
         "summary": {
             "appearances": s["appearances"], "starts": int(s["starts"]), "minutes": s["minutes"],
             "minutes_share": _num(s["minutes_share"], 3),

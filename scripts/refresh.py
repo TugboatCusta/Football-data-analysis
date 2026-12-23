@@ -7,7 +7,8 @@
 # A match rebuild that fails partway runs again next time, even with no new matches.
 # --dry-run downloads and compares without saving the CSV or running anything.
 # --players also refreshes the player tables, contracts and value forecasts afterwards (even with no new matches).
-# Last, played matches without a heatmap are looked up in pannadata. A problem there never stops the refresh.
+# Then played matches without a heatmap are looked up in pannadata, and with --players the playing styles are worked out
+# last, because they use the heatmaps. A problem in either never stops the refresh.
 
 import argparse
 import io
@@ -55,6 +56,7 @@ PLAYER_OUTPUTS = [
 
 HEATMAP_IMPORT = "src/players/Import_pannadata.py"
 HEATMAP_LOAD = "src/players/Load_heatmaps.py"
+ARCHETYPES = "src/players/Build_archetypes.py"
 
 
 def refresh_steps(matches, players, behind=False):
@@ -129,6 +131,20 @@ def refresh_heatmaps():
               "If a match stays missing, run src/players/Fetch_heatmaps.py (100 requests a day), then Load_heatmaps.py.")
 
 
+# an extra on the player page, so a failure keeps the saved styles and everything else still goes ahead
+def refresh_archetypes(heatmaps=True):
+    step = ARCHETYPES if heatmaps else f"{ARCHETYPES} --no-heatmaps"
+    print(f"\n===== {step} =====", flush=True)
+    script, *args = step.split()
+    try:
+        failed = subprocess.run([sys.executable, str(PROJECT_DIR / script), *args], cwd=PROJECT_DIR,
+                                timeout=600).returncode != 0
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
+        print(f"WARNING: {script} failed. Saved playing styles are kept, and the next refresh tries again.")
+
+
 def run_steps(steps):
     for step in steps:
         print(f"\n===== {step} =====", flush=True)
@@ -175,8 +191,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="download and compare only")
     parser.add_argument("--force", action="store_true", help="rebuild the tables even if no matches changed")
     parser.add_argument("--players", action="store_true",
-                        help="also refresh player tables, contracts and value forecasts")
-    parser.add_argument("--no-heatmaps", action="store_true", help="skip the match heatmaps")
+                        help="also refresh player tables, contracts, value forecasts and playing styles")
+    parser.add_argument("--no-heatmaps", action="store_true", help="skip the match heatmaps, and judge playing styles without them")
     args = parser.parse_args()
 
     code, path = current_season()
@@ -210,6 +226,8 @@ def main():
         print(f"\n{waiting} played matches still have no Sportmonks stats. They load once Sportmonks provides them.")
     if not args.no_heatmaps:
         refresh_heatmaps()
+    if args.players:
+        refresh_archetypes(heatmaps=not args.no_heatmaps)
     print("\nAll done.")
 
 

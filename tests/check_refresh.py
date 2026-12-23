@@ -32,6 +32,7 @@ def check_cache(db):
     with patch.object(sys, "path", [str(Path("src/players").resolve()), *sys.path]):
         import Load_sportmonks as sm
         import Build_player_seasons as seasons
+        import Build_archetypes as archetypes
 
     with TemporaryDirectory(dir=Path.cwd()) as directory:
         for module, args in [(sm, ["--no-fetch"]), (seasons, [])]:
@@ -42,6 +43,9 @@ def check_cache(db):
                   redirect_stdout(StringIO())):
                 module.main()
             print(f"Completed {module.__name__} on copy")
+        with redirect_stdout(StringIO()):
+            archetypes.save(db, archetypes.build(db))
+        print("Completed Build_archetypes on copy")
     with db.connect() as conn:
         expected = {name for definitions in INDEXES.values() for name in definitions}
         found = set(conn.exec_driver_sql("SELECT indexrelname FROM pg_stat_user_indexes").scalars())
@@ -49,7 +53,7 @@ def check_cache(db):
             raise AssertionError(f"Missing indexes after refresh: {expected - found}")
         print(f"Verified {len(expected)} indexes after refresh")
         for table in ("sportmonks_fixtures", "sportmonks_player_matches", "player_seasons",
-                      "player_season_percentiles"):
+                      "player_season_percentiles", "player_archetypes"):
             count = conn.exec_driver_sql(f"SELECT count(*) FROM {table}").scalar_one()
             assert count > 0
             print(table, count)

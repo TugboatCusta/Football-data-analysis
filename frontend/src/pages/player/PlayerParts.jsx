@@ -8,6 +8,7 @@ import { matchUrl, onLink } from "../../helpers/nav.js";
 import { dayMonth, dayMonthYear, monthYear } from "../../helpers/time.js";
 import ClubBadge from "../../shared-components/ClubBadge.jsx";
 import PlayerPhoto from "../../shared-components/PlayerPhoto.jsx";
+import { StyleTag } from "./PlayingStyle.jsx";
 
 // building blocks for the player page; p is the /player response, s the /player/season response
 
@@ -106,6 +107,7 @@ export function Header({ p }) {
           {p.club && <span className="pl-club"><ClubBadge team={p.club} />{p.club}</span>}
           {p.position && <span>{p.position}</span>}
         </p>
+        <StyleTag style={p.style} />
         <Availability p={p} />
       </div>
       <dl className="pl-facts">

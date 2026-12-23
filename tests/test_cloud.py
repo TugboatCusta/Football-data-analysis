@@ -67,14 +67,19 @@ class CloudTests(unittest.TestCase):
                 cloud.update(MagicMock(), "refresh", 0)
             self.assertEqual("--no-heatmaps" in run.call_args.args[2], off)
 
-    # without heatmaps here, the ones online must stay and the rest is still published
-    def test_missing_heatmaps_do_not_stop_publishing(self):
-        for value, rows, wanted in (("", 5, True), ("", 0, False), ("true", 5, False)):
-            with (patch.dict("os.environ", HEATMAPS_OFF=value), patch.object(cloud.psycopg, "connect"),
-                  patch.object(cloud, "count", return_value=rows)):
-                tables = cloud.tables_to_publish()
-            self.assertEqual("match_heatmaps" in tables, wanted)
-            self.assertEqual(set(cloud.TABLES) - set(tables), set() if wanted else {"match_heatmaps"})
+    # without heatmaps or playing styles here, the ones online must stay and the rest is still published.
+    # With heatmaps switched off, styles judged on them stay off the website too
+    def test_missing_extras_do_not_stop_publishing(self):
+        heatmaps, styles = "match_heatmaps", "player_archetypes"
+        cases = [("", {}, False, set()), ("", {heatmaps: 0}, False, {heatmaps}), ("", {styles: 0}, True, {styles}),
+                 ("true", {}, True, {heatmaps, styles}), ("true", {}, False, {heatmaps})]
+        for value, rows, uses_positions, left_out in cases:
+            with (self.subTest(value=value, rows=rows, uses_positions=uses_positions),
+                  patch.dict("os.environ", HEATMAPS_OFF=value), patch.object(cloud.psycopg, "connect") as connect,
+                  patch.object(cloud, "count", side_effect=lambda conn, schema, table: rows.get(table, 5))):
+                conn = connect.return_value.__enter__.return_value
+                conn.execute.return_value.fetchone.return_value = (uses_positions,)
+                self.assertEqual(set(cloud.TABLES) - set(cloud.tables_to_publish()), left_out)
 
     def test_stopped_scrape_keeps_paid_prices(self):
         with (patch.dict("os.environ", SITE_DATABASE_URL="x"), patch.object(cloud, "run_private", return_value=1),

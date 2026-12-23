@@ -16,6 +16,9 @@ INDEXES = {
         "web_percentile_player": "(player_id, season)",
         "web_percentile_group": "(season, position_group)",
     },
+    "player_archetypes": {
+        "web_archetype_player": "(player_id, season)",
+    },
 }
 
 

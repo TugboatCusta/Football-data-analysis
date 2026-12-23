@@ -39,11 +39,13 @@ LEAGUE_TABLES = ["sportmonks_fixtures", "sportmonks_team_matches", "sportmonks_e
 PLAYER_TABLES = ["sportmonks_player_matches", "sportmonks_sidelined"]
 RUN_TABLES = ["player_value_predictions", "player_value_model_runs"]
 HEATMAPS = "match_heatmaps"
+ARCHETYPES = "player_archetypes"
 READER = "viewer"
 # lines of the private log that are safe and useful in the public one
 PUBLIC = re.compile(r"^=====|the Sportmonks plan right now|played matches (still )?have no Sportmonks|"
                     r"^Basic requests attempted: \d+|^All done|^WARNING: (football-data\.co\.uk|player values) not updated|"
-                    r"^\d+ played matches have no heatmap|^WARNING: \S+ failed\. Saved heatmaps|^Still no heatmap")
+                    r"^\d+ played matches have no heatmap|^WARNING: \S+ failed\. Saved (heatmaps|playing styles)|"
+                    r"^Still no heatmap|^Too few heatmaps in")
 
 
 def setting(name):
@@ -180,11 +182,19 @@ def heatmaps_off():
     return os.getenv("HEATMAPS_OFF", "").strip().lower() in ("1", "true", "yes")
 
 
-# heatmaps are an extra: without them here, the website keeps the ones it has and everything else is still published
+# playing styles are judged partly on heatmaps, so with those switched off only styles made without them may go online
+def archetypes_ready(conn):
+    if not count(conn, "public", ARCHETYPES):
+        return False
+    return not heatmaps_off() or not conn.execute(
+        sql.SQL("SELECT EXISTS (SELECT 1 FROM {} WHERE uses_positions)").format(sql.Identifier("public", ARCHETYPES))).fetchone()[0]
+
+
+# both are extras: without them here, the website keeps the ones it has and everything else is still published
 def tables_to_publish():
     with psycopg.connect(**SOURCE.translate_connect_args(username="user", database="dbname")) as conn:
-        ready = not heatmaps_off() and count(conn, "public", HEATMAPS) > 0
-    return [t for t in TABLES if t != HEATMAPS or ready]
+        ready = {HEATMAPS: not heatmaps_off() and count(conn, "public", HEATMAPS) > 0, ARCHETYPES: archetypes_ready(conn)}
+    return [t for t in TABLES if ready.get(t, True)]
 
 
 def publish(force=False):
@@ -222,6 +232,9 @@ def publish(force=False):
         if heatmaps_off():
             conn.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier("public", HEATMAPS)))
             print("HEATMAPS_OFF is set: the website has no heatmaps")
+            # the styles online may be judged on heatmaps too; the next refresh makes new ones without them
+            if ARCHETYPES not in tables:
+                conn.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier("public", ARCHETYPES)))
         matches = count(conn, "public", "matches")
     print(f"Published {len(tables)} tables, {matches} matches ({size / 1e6:.0f} MB sent)")
 

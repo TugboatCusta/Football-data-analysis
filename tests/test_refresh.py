@@ -116,6 +116,7 @@ class RefreshRecoveryTests(unittest.TestCase):
         with (patch.object(refresh, "DATA_DIR", self.folder), patch.object(refresh, "PENDING", self.folder / "pending"),
               patch.object(refresh, "run_steps", steps), patch.object(refresh, "matches_without_stats", lambda: 0),
               patch.object(refresh, "refresh_heatmaps", lambda: ran.append("heatmaps")),
+              patch.object(refresh, "refresh_archetypes", lambda heatmaps: ran.append(f"styles, heatmaps {heatmaps}")),
               patch.object(refresh.requests, "get", **reply), patch.object(sys, "argv", ["refresh", *args]),
               redirect_stdout(out)):
             if step_fails:
@@ -153,6 +154,11 @@ class RefreshRecoveryTests(unittest.TestCase):
     def test_heatmaps_can_be_left_out(self):
         self.assertNotIn("heatmaps", self.run_refresh(self.sends(results(10)), args=["--no-heatmaps"])[1])
 
+    def test_playing_styles_come_last_with_players(self):
+        same = self.sends(results(10))
+        self.assertEqual(self.run_refresh(same, args=["--players"])[1][-2:], ["heatmaps", "styles, heatmaps True"])
+        self.assertEqual(self.run_refresh(same, args=["--players", "--no-heatmaps"])[1][-1], "styles, heatmaps False")
+
     def test_dry_run_changes_nothing(self):
         self.assertEqual(self.run_refresh(self.sends(results(12)), args=["--dry-run"])[1], [])
         self.assertEqual([p.name for p in self.folder.iterdir()], [self.csv.name])
@@ -188,6 +194,25 @@ class HeatmapStepTests(unittest.TestCase):
                     {"side_effect": refresh.subprocess.TimeoutExpired("x", 1)}):
             ran, out = self.run_step(match, match, run)
             self.assertEqual((len(ran), out.count("WARNING")), (2, 2))
+
+
+class ArchetypeStepTests(unittest.TestCase):
+    def run_step(self, run, **options):
+        with patch.object(refresh.subprocess, "run", **run) as ran, redirect_stdout(StringIO()) as out:
+            refresh.refresh_archetypes(**options)
+        return ran.call_args.args[0][2:], out.getvalue()
+
+    def test_heatmaps_switch_is_passed_on(self):
+        fine = {"return_value": MagicMock(returncode=0)}
+        self.assertEqual(self.run_step(fine)[0], [])
+        args, out = self.run_step(fine, heatmaps=False)
+        self.assertEqual(args, ["--no-heatmaps"])
+        self.assertNotIn("WARNING", out)
+
+    def test_a_problem_is_only_a_warning(self):
+        for run in ({"return_value": MagicMock(returncode=1)},
+                    {"side_effect": refresh.subprocess.TimeoutExpired("x", 1)}):
+            self.assertIn("failed. Saved playing styles are kept", self.run_step(run)[1])
 
 
 class NewSeasonTests(unittest.TestCase):

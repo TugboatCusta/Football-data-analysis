@@ -14,6 +14,7 @@ raw_tm_transfers players raw_tm_valuations player_season_stats player_seasons pl
 player_value_predictions player_value_model_runs sportmonks_fixtures sportmonks_team_matches
 sportmonks_player_matches sportmonks_events sportmonks_sidelined sportmonks_players
 sportmonks_contracts sportmonks_transfers sportmonks_transfer_sync match_heatmaps
+player_archetypes
 """.split()
 ARCHIVE = Path("snapshot/website.dump")
 

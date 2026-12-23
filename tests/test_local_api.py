@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 from api import main, queries
 
@@ -194,6 +194,51 @@ class PremierLeagueTests(unittest.TestCase):
         player = self.get("players/top-values")["players"][0]
         self.assertIn(player["id"], {p["id"] for p in self.get("players")})
         self.assertEqual(self.get("player", id=player["id"])["id"], player["id"])
+
+    def test_playing_styles(self):
+        with main.engine.connect() as conn:
+            if not conn.execute(text("SELECT to_regclass('player_archetypes')")).scalar():
+                self.skipTest("Playing styles aren't built here")
+
+            def someone(where):
+                return conn.execute(text(f"""
+                    SELECT s.player_id, s.season FROM player_seasons s
+                    LEFT JOIN player_archetypes a ON a.player_id = s.player_id AND a.season = s.season
+                    WHERE s.is_season_view AND {where} ORDER BY s.season DESC, s.player_id LIMIT 1""")).first()
+
+            cases = {
+                "tagged": someone("a.tag IS NOT NULL"),
+                "changed clubs": someone("a.tag IS NOT NULL AND s.row_type = 'season_total'"),
+                "all_round": someone("a.status = 'all_round' AND a.style_group = 'GK'"),
+                "early": someone("a.status = 'early'"),
+                "unranked": someone("NOT s.ranked AND s.season > '2020-21'"),
+                "no_data": someone("s.season = '2020-21'"),
+            }
+        for name, found in cases.items():
+            if found is None:
+                continue
+            with self.subTest(name):
+                style = self.get("player/season", id=found[0], season=found[1])["style"]
+                self.assertEqual(style["status"], "tagged" if name == "changed clubs" else name)
+                if style.get("tag"):
+                    self.assertTrue(1 <= len(style["reasons"]) <= 3)
+        pid, season = cases["tagged"]
+        style = self.get("player", id=pid)["style"]
+        self.assertEqual((style["season"], style["current"]), (season, season == self.get("league/seasons")["current"]))
+
+    def test_player_page_works_without_playing_styles(self):
+        with main.engine.connect() as conn, patch.object(queries, "_has_styles", return_value=False):
+            pid, season = conn.execute(text("SELECT player_id, season FROM player_seasons WHERE is_season_view LIMIT 1")).one()
+            self.assertIsNone(self.get("player", id=pid)["style"])
+            self.assertIsNone(self.get("player/season", id=pid, season=season)["style"])
+
+    def test_aerial_success_never_passes_100(self):
+        with main.engine.connect() as conn:
+            self.assertEqual(conn.execute(text("SELECT COUNT(*) FROM player_seasons WHERE aerial_win_pct > 100")).scalar(), 0)
+            pid, season = conn.execute(text("""SELECT player_id, season FROM player_seasons
+                WHERE is_season_view AND ranked AND aerial_win_pct IS NOT NULL ORDER BY season, player_id LIMIT 1""")).one()
+        bar = next(b for b in self.get("player/season", id=pid, season=season)["bars"] if b["stat"] == "aerial_win_pct")
+        self.assertAlmostEqual(bar["value"], 100 * bar["parts"][0] / bar["parts"][1], delta=.06)
 
     def test_predictions(self):
         schedule = self.get("fixtures")

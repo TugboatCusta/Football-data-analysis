@@ -1,0 +1,16 @@
+/* the player page's Playing style panel */
+.ps{display:grid;gap:14px;padding:0 24px 20px}
+.ps-about{display:grid;gap:4px}
+.ps-about h3{font-size:18px;font-weight:600;line-height:1.2}
+.ps-about p{color:var(--muted);max-width:60ch;text-wrap:pretty}
+.ps-figs{display:grid;gap:8px}
+.ps-figs>div{display:grid;grid-template-columns:minmax(0,1fr) auto 112px;align-items:baseline;gap:12px}
+.ps-figs dd{font-size:16px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.ps-figs dd+dd{font-size:13px;font-weight:400;color:var(--muted)}
+.ps-foot{font-size:13px;color:var(--faint);max-width:62ch;text-wrap:pretty}
+@media(max-width:560px){
+  .ps{padding:0 16px 18px}
+  /* the average goes under its label */
+  .ps-figs>div{grid-template-columns:minmax(0,1fr) auto;gap:0 12px}
+  .ps-figs dd+dd{grid-column:1/-1;text-align:left}
+}

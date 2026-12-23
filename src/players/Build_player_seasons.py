@@ -82,7 +82,7 @@ RATES = {"shot_accuracy_pct": ("shots_on_target", "shots_total", 10),
          "pass_accuracy_pct": ("accurate_passes", "passes", 100),
          "long_ball_accuracy_pct": ("long_balls_won", "long_balls", 20),
          "dribble_success_pct": ("successful_dribbles", "dribble_attempts", 10),
-         "aerial_win_pct": ("aerials_won", "aerials_total", 10),
+         "aerial_win_pct": ("aerials_won", "aerial_duels", 10),
          "duel_win_pct": ("duels_won", "total_duels", 20),
          "cross_accuracy_pct": ("accurate_crosses", "total_crosses", 10)}
 
@@ -202,8 +202,10 @@ def build(eng):
     rows["rating"] = (rows["rating_x_min"] / rows["rated_min"]).round(2)
     per90 = rows["minutes"] / 90
     derived = {f"{c}_per90": (rows[c] / per90).round(3) for c in COUNTS + ["xg", "xa", "xgi"]}
+    # won + lost, because aerials_total is lower than that before 2026-27 and gave rates above 100%
+    made = rows.assign(aerial_duels=rows["aerials_won"] + rows["aerials_lost"])
     for name, (num, den, min_den) in RATES.items():
-        derived[name] = (100 * rows[num] / rows[den]).where(rows[den] >= min_den).round(1)
+        derived[name] = (100 * made[num] / made[den]).where(made[den] >= min_den).round(1)
     shots_faced = rows["saves"] + rows["goals_conceded"]
     derived["save_pct"] = (100 * rows["saves"] / shots_faced).where(shots_faced >= 10).round(1)
     rows = pd.concat([rows, pd.DataFrame(derived)], axis=1)
